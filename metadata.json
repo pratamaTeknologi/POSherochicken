@@ -1,0 +1,6 @@
+{
+  "name": "Hero Chicken — Sistem Manajemen & Kasir Restoran Multicabang",
+  "description": "Aplikasi kasir (POS) dan manajemen restoran ayam geprek multicabang Hero Chicken dengan sinkronisasi realtime Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

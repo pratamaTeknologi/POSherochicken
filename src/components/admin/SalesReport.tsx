@@ -1,0 +1,353 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import { Ban, Download, Receipt, X } from 'lucide-react';
+import { getFirebaseErrorMessage } from '../../firebase/config';
+import { cancelTransaction } from '../../services/firestore';
+import type { AppUser, Branch, BrandSettings, Transaction } from '../../types/index';
+import {
+  formatDateTimeWIB,
+  formatRupiah,
+  getWIBISODate,
+  isTimestampInWIBDateRange,
+} from '../../utils/format';
+import { exportTransactionsToCsv } from '../../utils/pos';
+import { ReceiptModal } from '../ReceiptModal';
+
+interface SalesReportProps {
+  transactions: Transaction[];
+  branches: Branch[];
+  brand: BrandSettings;
+  actor: AppUser;
+}
+
+export function SalesReport({ transactions, branches, brand, actor }: SalesReportProps) {
+  const todayIso = getWIBISODate(new Date());
+  const [branchFilter, setBranchFilter] = useState<string>('ALL');
+  const [startDate, setStartDate] = useState<string>(todayIso);
+  const [endDate, setEndDate] = useState<string>(todayIso);
+
+  const [receiptTx, setReceiptTx] = useState<Transaction | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<Transaction | null>(null);
+  const [alasanBatal, setAlasanBatal] = useState('');
+  const [cancelling, setCancelling] = useState(false);
+  const [error, setError] = useState('');
+
+  const branchMap = useMemo(() => new Map(branches.map((b) => [b.id, b])), [branches]);
+
+  const filteredTx = useMemo(() => {
+    return transactions.filter((tx) => {
+      if (branchFilter !== 'ALL' && tx.branchId !== branchFilter) return false;
+      return isTimestampInWIBDateRange(tx.createdAt, startDate, endDate);
+    });
+  }, [transactions, branchFilter, startDate, endDate]);
+
+  const summary = useMemo(() => {
+    let omzet = 0;
+    let selesaiCount = 0;
+    let batalCount = 0;
+    for (const tx of filteredTx) {
+      if (tx.status === 'selesai') {
+        omzet += tx.total;
+        selesaiCount += 1;
+      } else {
+        batalCount += 1;
+      }
+    }
+    return { omzet, selesaiCount, batalCount };
+  }, [filteredTx]);
+
+  const handleExportCsv = () => {
+    const csv = exportTransactionsToCsv(filteredTx, branches);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `laporan-hero-chicken-${startDate || 'all'}-${endDate || 'all'}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCancelSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!cancelTarget) return;
+    setError('');
+    if (!alasanBatal.trim()) {
+      setError('Alasan pembatalan wajib diisi.');
+      return;
+    }
+
+    setCancelling(true);
+    try {
+      await cancelTransaction(cancelTarget, alasanBatal, actor);
+      setCancelTarget(null);
+      setAlasanBatal('');
+    } catch (err) {
+      setError(getFirebaseErrorMessage(err));
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Filter Bar */}
+      <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
+        <div>
+          <label htmlFor="report-branch" className="block text-xs font-bold text-neutral-600 mb-1">
+            Cabang
+          </label>
+          <select
+            id="report-branch"
+            value={branchFilter}
+            onChange={(e) => setBranchFilter(e.target.value)}
+            className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
+          >
+            <option value="ALL">Semua Cabang</option>
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.nama} ({b.kode})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor="report-start" className="block text-xs font-bold text-neutral-600 mb-1">
+            Dari Tanggal (WIB)
+          </label>
+          <input
+            id="report-start"
+            type="date"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="report-end" className="block text-xs font-bold text-neutral-600 mb-1">
+            Sampai Tanggal (WIB)
+          </label>
+          <input
+            id="report-end"
+            type="date"
+            value={endDate}
+            onChange={(e) => setEndDate(e.target.value)}
+            className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          disabled={filteredTx.length === 0}
+          className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg border-[0.4px] border-[#222222] bg-[#FFEB2B] px-4 py-2 text-sm font-extrabold text-[#222222] hover:bg-[#FFB81C] disabled:opacity-50 whitespace-nowrap"
+        >
+          <Download className="h-4 w-4" />
+          <span>Export CSV</span>
+        </button>
+      </div>
+
+      {/* Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-4 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
+          <div className="text-xs font-bold text-neutral-600">Total Omzet (Transaksi Selesai)</div>
+          <div className="mt-1.5 text-2xl font-extrabold font-mono-num text-[#222222]">
+            {formatRupiah(summary.omzet)}
+          </div>
+        </div>
+        <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-4 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
+          <div className="text-xs font-bold text-neutral-600">Transaksi Selesai</div>
+          <div className="mt-1.5 text-2xl font-extrabold font-mono-num text-[#16A34A]">
+            {summary.selesaiCount}
+          </div>
+        </div>
+        <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-4 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
+          <div className="text-xs font-bold text-neutral-600">Transaksi Dibatalkan</div>
+          <div className="mt-1.5 text-2xl font-extrabold font-mono-num text-[#DD3010]">
+            {summary.batalCount}
+          </div>
+        </div>
+      </div>
+
+      {/* Transactions Table */}
+      {filteredTx.length === 0 ? (
+        <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-10 text-center shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
+          <h2 className="text-lg font-extrabold text-[#222222]">Belum ada transaksi pada periode ini</h2>
+          <p className="mt-1 text-sm text-neutral-600">
+            Ubah filter cabang atau rentang tanggal untuk melihat riwayat penjualan lainnya.
+          </p>
+        </div>
+      ) : (
+        <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white overflow-hidden shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-[#222222] text-white">
+                <tr>
+                  <th className="px-4 py-3 font-bold">No. Transaksi</th>
+                  <th className="px-4 py-3 font-bold">Waktu (WIB)</th>
+                  <th className="px-4 py-3 font-bold">Cabang</th>
+                  <th className="px-4 py-3 font-bold">Kasir</th>
+                  <th className="px-4 py-3 font-bold">Metode</th>
+                  <th className="px-4 py-3 font-bold text-right">Total</th>
+                  <th className="px-4 py-3 font-bold">Status</th>
+                  <th className="px-4 py-3 font-bold text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y-[0.4px] divide-neutral-200">
+                {filteredTx.map((tx) => {
+                  const branch = branchMap.get(tx.branchId);
+                  return (
+                    <tr key={tx.id} className="hover:bg-[#FFFDF5]">
+                      <td className="px-4 py-3 font-mono-num font-bold text-[#222222] whitespace-nowrap">
+                        {tx.nomorTransaksi}
+                      </td>
+                      <td className="px-4 py-3 font-mono-num text-xs text-neutral-700 whitespace-nowrap">
+                        {formatDateTimeWIB(tx.createdAt)}
+                      </td>
+                      <td className="px-4 py-3 font-semibold">
+                        {branch?.nama || tx.branchNama || tx.branchId}
+                      </td>
+                      <td className="px-4 py-3">{tx.kasirNama}</td>
+                      <td className="px-4 py-3 font-bold">{tx.metodeBayar}</td>
+                      <td className="px-4 py-3 font-mono-num text-right font-extrabold">
+                        {formatRupiah(tx.total)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-block rounded-lg border-[0.4px] border-[#222222] px-2.5 py-0.5 text-xs font-extrabold whitespace-nowrap ${
+                            tx.status === 'selesai'
+                              ? 'bg-[#16A34A] text-white'
+                              : 'bg-[#DD3010] text-white'
+                          }`}
+                        >
+                          {tx.status === 'selesai' ? 'Selesai' : 'Dibatalkan'}
+                        </span>
+                        {tx.status === 'dibatalkan' && tx.alasanBatal && (
+                          <div className="mt-1 text-xs text-[#DD3010] font-semibold">
+                            {tx.alasanBatal}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setReceiptTx(tx)}
+                            className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-1 text-xs font-bold hover:bg-[#FFEB2B]"
+                          >
+                            <Receipt className="h-3.5 w-3.5" />
+                            <span>Struk</span>
+                          </button>
+                          {tx.status === 'selesai' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCancelTarget(tx);
+                                setAlasanBatal('');
+                                setError('');
+                              }}
+                              className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border-[0.4px] border-[#222222] bg-[#DD3010] px-3 py-1 text-xs font-bold text-white hover:bg-[#b8260b]"
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                              <span>Batalkan</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Cancel Transaction Modal */}
+      {cancelTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cancel-tx-title"
+        >
+          <div className="w-full max-w-md rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-6 shadow-md">
+            <div className="flex items-center justify-between border-b-[0.4px] border-[#222222] pb-3 mb-4">
+              <h2 id="cancel-tx-title" className="text-xl font-extrabold text-[#222222]">
+                Batalkan Transaksi
+              </h2>
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                aria-label="Tutup"
+                className="rounded-lg border-[0.4px] border-[#222222] bg-white p-1.5"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <p className="text-sm text-neutral-700 mb-4">
+              Transaksi <strong className="font-mono-num">{cancelTarget.nomorTransaksi}</strong>{' '}
+              sebesar <strong>{formatRupiah(cancelTarget.total)}</strong> akan ditandai sebagai{' '}
+              <strong>dibatalkan</strong> dan tidak dihitung ke omzet. Data tetap tersimpan untuk audit.
+            </p>
+
+            {error && (
+              <div
+                role="alert"
+                className="mb-4 rounded-lg border-[0.4px] border-[#222222] bg-[#DD3010] px-3.5 py-2.5 text-sm font-bold text-white"
+              >
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={handleCancelSubmit} className="space-y-4">
+              <div>
+                <label htmlFor="cancel-reason" className="block text-sm font-bold mb-1">
+                  Alasan Pembatalan (Wajib)
+                </label>
+                <textarea
+                  id="cancel-reason"
+                  rows={3}
+                  value={alasanBatal}
+                  onChange={(e) => setAlasanBatal(e.target.value)}
+                  placeholder="Contoh: Salah input jumlah pesanan oleh kasir"
+                  required
+                  className="w-full rounded-lg border-[0.4px] border-[#222222] px-3.5 py-2 text-base"
+                />
+              </div>
+
+              <div className="flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setCancelTarget(null)}
+                  disabled={cancelling}
+                  className="min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-5 py-2 font-bold"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="submit"
+                  disabled={cancelling}
+                  className="min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-[#DD3010] px-5 py-2 font-extrabold text-white hover:bg-[#b8260b] disabled:opacity-50"
+                >
+                  {cancelling ? 'Membatalkan...' : 'Konfirmasi Batalkan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <ReceiptModal
+        transaction={receiptTx}
+        brand={brand}
+        branch={receiptTx ? branchMap.get(receiptTx.branchId) : undefined}
+        primaryButtonLabel="Tutup"
+        onClose={() => setReceiptTx(null)}
+      />
+    </div>
+  );
+}

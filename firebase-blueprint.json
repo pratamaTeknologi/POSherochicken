@@ -1,0 +1,251 @@
+{
+  "entities": {
+    "InitSettings": {
+      "title": "InitSettings",
+      "description": "Marks initial admin seed status and whether first admin login completed.",
+      "type": "object",
+      "properties": {
+        "adminSeeded": { "type": "boolean" },
+        "firstLoginDone": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminSeeded", "firstLoginDone"]
+    },
+    "BrandSettings": {
+      "title": "BrandSettings",
+      "description": "Brand identity and receipt footer configuration.",
+      "type": "object",
+      "properties": {
+        "namaBrand": { "type": "string", "maxLength": 100 },
+        "tagline": { "type": "string", "maxLength": 150 },
+        "alamatPusat": { "type": "string", "maxLength": 300 },
+        "kontak": { "type": "string", "maxLength": 100 },
+        "footerStruk": { "type": "string", "maxLength": 300 },
+        "logo": { "type": "string", "maxLength": 80000 },
+        "logoUrl": { "type": "string", "maxLength": 80000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["namaBrand"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Restaurant branch outlet.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nama": { "type": "string", "maxLength": 100 },
+        "kode": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "alamat": { "type": "string", "maxLength": 300 },
+        "foto": { "type": "string", "maxLength": 80000 },
+        "status": { "type": "string", "enum": ["aktif", "nonaktif"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nama", "kode", "alamat", "status"]
+    },
+    "AppUser": {
+      "title": "AppUser",
+      "description": "Authenticated user profile and branch role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nama": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "role": { "type": "string", "enum": ["admin", "kasir"] },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "foto": { "type": "string", "maxLength": 40000 },
+        "status": { "type": "string", "enum": ["aktif", "nonaktif"] },
+        "isInitialPassword": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "nama", "email", "role", "branchId", "status"]
+    },
+    "MenuItem": {
+      "title": "MenuItem",
+      "description": "Restaurant menu item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nama": { "type": "string", "maxLength": 120 },
+        "kategori": { "type": "string", "maxLength": 60 },
+        "harga": { "type": "number" },
+        "levelPedasTersedia": { "type": "array" },
+        "tersedia": { "type": "boolean" },
+        "foto": { "type": "string", "maxLength": 80000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nama", "kategori", "harga", "levelPedasTersedia", "tersedia"]
+    },
+    "Counter": {
+      "title": "Counter",
+      "description": "Atomic daily branch transaction sequence counter.",
+      "type": "object",
+      "properties": {
+        "branchId": { "type": "string", "maxLength": 128 },
+        "dateKey": { "type": "string", "pattern": "^[0-9]{8}$" },
+        "seq": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["branchId", "dateKey", "seq"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "POS transaction record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nomorTransaksi": { "type": "string", "maxLength": 40 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "branchNama": { "type": "string", "maxLength": 120 },
+        "kasirId": { "type": "string", "maxLength": 128 },
+        "kasirNama": { "type": "string", "maxLength": 120 },
+        "items": { "type": "array" },
+        "total": { "type": "number" },
+        "metodeBayar": { "type": "string", "enum": ["Cash", "QRIS", "Debit"] },
+        "uangDiterima": { "type": "number" },
+        "kembalian": { "type": "number" },
+        "status": { "type": "string", "enum": ["selesai", "dibatalkan"] },
+        "alasanBatal": { "type": "string", "maxLength": 300 },
+        "dibatalkanOleh": { "type": "string", "maxLength": 120 },
+        "dibatalkanAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nomorTransaksi", "branchId", "kasirId", "kasirNama", "items", "total", "metodeBayar", "uangDiterima", "kembalian", "status", "createdAt"]
+    },
+    "StockItem": {
+      "title": "StockItem",
+      "description": "Branch ingredient inventory.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "namaBahan": { "type": "string", "maxLength": 120 },
+        "jumlah": { "type": "number" },
+        "satuan": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["aman", "menipis", "habis"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "branchId", "namaBahan", "jumlah", "satuan", "status"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable activity audit log.",
+      "type": "object",
+      "properties": {
+        "aksi": { "type": "string", "maxLength": 100 },
+        "oleh": { "type": "string", "maxLength": 120 },
+        "olehId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "detail": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["aksi", "oleh", "olehId", "branchId", "detail", "createdAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Branch operational expense record.",
+      "type": "object",
+      "properties": {
+        "branchId": { "type": "string", "maxLength": 128 },
+        "tanggal": { "type": "string", "format": "date-time" },
+        "kategori": {
+          "type": "string",
+          "enum": [
+            "Bahan Baku",
+            "Gaji Karyawan",
+            "Sewa",
+            "Listrik/Air/Gas",
+            "Transportasi",
+            "Peralatan",
+            "Marketing",
+            "Perawatan",
+            "Lain-lain"
+          ]
+        },
+        "deskripsi": { "type": "string", "maxLength": 200 },
+        "nominal": { "type": "number" },
+        "metodeBayar": { "type": "string", "enum": ["Tunai", "Transfer"] },
+        "catatan": { "type": "string", "maxLength": 300 },
+        "fotoNotaId": { "type": "string", "maxLength": 128 },
+        "dibuatOleh": { "type": "string", "maxLength": 128 },
+        "dibuatOlehNama": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["aktif", "dibatalkan"] },
+        "alasanBatal": { "type": "string", "maxLength": 300 },
+        "dibatalkanOleh": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "branchId",
+        "tanggal",
+        "kategori",
+        "deskripsi",
+        "nominal",
+        "metodeBayar",
+        "dibuatOleh",
+        "dibuatOlehNama",
+        "status",
+        "createdAt"
+      ]
+    },
+    "ImageRecord": {
+      "title": "ImageRecord",
+      "description": "Compressed base64 image stored separately (e.g. expense receipt).",
+      "type": "object",
+      "properties": {
+        "data": { "type": "string", "maxLength": 200000 },
+        "tipe": { "type": "string", "enum": ["nota"] },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "dibuatOleh": { "type": "string", "maxLength": 128 },
+        "ukuranAsli": { "type": "number" },
+        "ukuranAkhir": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["data", "tipe", "branchId", "dibuatOleh", "ukuranAsli", "ukuranAkhir", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/settings/init": {
+      "schema": { "$ref": "#/entities/InitSettings" },
+      "description": "Initial admin seed and first login state"
+    },
+    "/settings/brand": {
+      "schema": { "$ref": "#/entities/BrandSettings" },
+      "description": "Brand configuration"
+    },
+    "/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Restaurant branches"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/AppUser" },
+      "description": "Admin and cashier profiles"
+    },
+    "/menus/{menuId}": {
+      "schema": { "$ref": "#/entities/MenuItem" },
+      "description": "Master menu catalog"
+    },
+    "/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/Counter" },
+      "description": "Atomic daily sequential transaction counters"
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Branch POS transactions"
+    },
+    "/stocks/{stockId}": {
+      "schema": { "$ref": "#/entities/StockItem" },
+      "description": "Branch stock inventory"
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Activity audit logs"
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Branch operational expenses"
+    },
+    "/images/{imageId}": {
+      "schema": { "$ref": "#/entities/ImageRecord" },
+      "description": "Lazy-loaded compressed images (expense receipts)"
+    }
+  }
+}

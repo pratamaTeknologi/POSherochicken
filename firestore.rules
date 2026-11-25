@@ -1,0 +1,416 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== HELPERS ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(userDocPath(request.auth.uid));
+    }
+
+    function currentUser() {
+      return get(userDocPath(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return hasUserDoc() && currentUser().status == 'aktif';
+    }
+
+    function isAdmin() {
+      return isActiveUser() && currentUser().role == 'admin';
+    }
+
+    function isActiveKasir() {
+      return isActiveUser() && currentUser().role == 'kasir';
+    }
+
+    function initExists() {
+      return exists(/databases/$(database)/documents/settings/init);
+    }
+
+    // ==================== VALIDATORS ====================
+    function isValidInit(data) {
+      return data.keys().hasAll(['adminSeeded', 'firstLoginDone'])
+        && data.keys().hasOnly(['adminSeeded', 'firstLoginDone', 'allowAdminRegistration', 'createdAt'])
+        && data.adminSeeded is bool
+        && data.firstLoginDone is bool
+        && (!('allowAdminRegistration' in data) || data.allowAdminRegistration is bool);
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'nama', 'email', 'role', 'branchId', 'status'])
+        && data.keys().hasOnly(['uid', 'nama', 'email', 'role', 'branchId', 'foto', 'status', 'isInitialPassword', 'createdAt'])
+        && isValidId(data.uid)
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && data.role in ['admin', 'kasir']
+        && data.branchId is string && data.branchId.size() <= 128
+        && (!('foto' in data) || (data.foto is string && data.foto.size() <= 40000))
+        && data.status in ['aktif', 'nonaktif']
+        && (!('isInitialPassword' in data) || data.isInitialPassword is bool);
+    }
+
+    function isValidBrand(data) {
+      return data.keys().hasAll(['namaBrand', 'tagline', 'alamatPusat', 'kontak', 'footerStruk'])
+        && data.keys().hasOnly(['namaBrand', 'tagline', 'alamatPusat', 'kontak', 'footerStruk', 'logo', 'logoUrl', 'updatedAt'])
+        && data.namaBrand is string && data.namaBrand.size() >= 1 && data.namaBrand.size() <= 100
+        && data.tagline is string && data.tagline.size() <= 150
+        && data.alamatPusat is string && data.alamatPusat.size() <= 300
+        && data.kontak is string && data.kontak.size() <= 100
+        && data.footerStruk is string && data.footerStruk.size() <= 300
+        && (!('logo' in data) || (data.logo is string && data.logo.size() <= 80000))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 80000));
+    }
+
+    function isValidBranch(data) {
+      return data.keys().hasAll(['id', 'nama', 'kode', 'alamat', 'status'])
+        && data.keys().hasOnly(['id', 'nama', 'kode', 'alamat', 'foto', 'status', 'createdAt'])
+        && isValidId(data.id)
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 100
+        && data.kode is string && data.kode.matches('^[A-Z]{3}$')
+        && data.alamat is string && data.alamat.size() >= 1 && data.alamat.size() <= 300
+        && (!('foto' in data) || (data.foto is string && data.foto.size() <= 80000))
+        && data.status in ['aktif', 'nonaktif'];
+    }
+
+    function isValidMenu(data) {
+      return data.keys().hasAll(['id', 'nama', 'kategori', 'harga', 'levelPedasTersedia', 'tersedia'])
+        && data.keys().hasOnly(['id', 'nama', 'kategori', 'harga', 'levelPedasTersedia', 'tersedia', 'foto', 'createdAt'])
+        && isValidId(data.id)
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 120
+        && data.kategori is string && data.kategori.size() >= 1 && data.kategori.size() <= 60
+        && data.harga is number && data.harga > 0
+        && data.levelPedasTersedia is list && data.levelPedasTersedia.size() <= 20
+        && (!('foto' in data) || (data.foto is string && data.foto.size() <= 80000))
+        && data.tersedia is bool;
+    }
+
+    function isValidCounter(data) {
+      return data.keys().hasAll(['branchId', 'dateKey', 'seq'])
+        && data.keys().hasOnly(['branchId', 'dateKey', 'seq', 'updatedAt'])
+        && isValidId(data.branchId)
+        && data.dateKey is string && data.dateKey.matches('^[0-9]{8}$')
+        && data.seq is int && data.seq >= 1;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'id', 'nomorTransaksi', 'branchId', 'kasirId', 'kasirNama',
+          'items', 'total', 'metodeBayar', 'uangDiterima', 'kembalian', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'nomorTransaksi', 'branchId', 'branchNama', 'kasirId', 'kasirNama',
+          'items', 'total', 'metodeBayar', 'uangDiterima', 'kembalian', 'status',
+          'alasanBatal', 'dibatalkanOleh', 'dibatalkanAt', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.nomorTransaksi is string && data.nomorTransaksi.size() >= 5 && data.nomorTransaksi.size() <= 40
+        && isValidId(data.branchId)
+        && isValidId(data.kasirId)
+        && data.kasirNama is string && data.kasirNama.size() >= 1 && data.kasirNama.size() <= 120
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 100
+        && data.total is number && data.total > 0
+        && data.metodeBayar in ['Cash', 'QRIS', 'Debit']
+        && data.uangDiterima is number && data.uangDiterima >= data.total
+        && data.kembalian is number && data.kembalian >= 0
+        && data.status in ['selesai', 'dibatalkan'];
+    }
+
+    function isValidStock(data) {
+      return data.keys().hasAll(['id', 'branchId', 'namaBahan', 'jumlah', 'satuan', 'status'])
+        && data.keys().hasOnly(['id', 'branchId', 'namaBahan', 'jumlah', 'satuan', 'status', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.branchId)
+        && data.namaBahan is string && data.namaBahan.size() >= 1 && data.namaBahan.size() <= 120
+        && data.jumlah is number && data.jumlah >= 0
+        && data.satuan is string && data.satuan.size() >= 1 && data.satuan.size() <= 40
+        && data.status in ['aman', 'menipis', 'habis'];
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['aksi', 'oleh', 'olehId', 'branchId', 'detail', 'createdAt'])
+        && data.keys().hasOnly(['aksi', 'oleh', 'olehId', 'branchId', 'detail', 'createdAt'])
+        && data.aksi is string && data.aksi.size() >= 1 && data.aksi.size() <= 100
+        && data.oleh is string && data.oleh.size() >= 1 && data.oleh.size() <= 120
+        && isValidId(data.olehId)
+        && data.branchId is string && data.branchId.size() >= 1 && data.branchId.size() <= 128
+        && data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 500;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll([
+          'branchId', 'tanggal', 'kategori', 'deskripsi', 'nominal',
+          'metodeBayar', 'dibuatOleh', 'dibuatOlehNama', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'branchId', 'tanggal', 'kategori', 'deskripsi', 'nominal',
+          'metodeBayar', 'catatan', 'fotoNotaId', 'dibuatOleh', 'dibuatOlehNama',
+          'status', 'alasanBatal', 'dibatalkanOleh', 'createdAt'
+        ])
+        && isValidId(data.branchId)
+        && data.tanggal is timestamp
+        && data.kategori in [
+          'Bahan Baku', 'Gaji Karyawan', 'Sewa', 'Listrik/Air/Gas',
+          'Transportasi', 'Peralatan', 'Marketing', 'Perawatan', 'Lain-lain'
+        ]
+        && data.deskripsi is string && data.deskripsi.size() >= 1 && data.deskripsi.size() <= 200
+        && data.nominal is number && data.nominal > 0
+        && data.metodeBayar in ['Tunai', 'Transfer']
+        && (!('catatan' in data) || (data.catatan is string && data.catatan.size() <= 300))
+        && (!('fotoNotaId' in data) || (data.fotoNotaId is string && data.fotoNotaId.size() <= 128))
+        && isValidId(data.dibuatOleh)
+        && data.dibuatOlehNama is string && data.dibuatOlehNama.size() >= 1 && data.dibuatOlehNama.size() <= 120
+        && data.status in ['aktif', 'dibatalkan']
+        && (!('alasanBatal' in data) || (data.alasanBatal is string && data.alasanBatal.size() <= 300))
+        && (!('dibatalkanOleh' in data) || (data.dibatalkanOleh is string && data.dibatalkanOleh.size() <= 120));
+    }
+
+    function isValidImage(data) {
+      return data.keys().hasAll(['data', 'tipe', 'branchId', 'dibuatOleh', 'ukuranAsli', 'ukuranAkhir', 'createdAt'])
+        && data.keys().hasOnly(['data', 'tipe', 'branchId', 'dibuatOleh', 'ukuranAsli', 'ukuranAkhir', 'createdAt'])
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 200000
+        && data.tipe == 'nota'
+        && isValidId(data.branchId)
+        && isValidId(data.dibuatOleh)
+        && data.ukuranAsli is number && data.ukuranAsli > 0
+        && data.ukuranAkhir is number && data.ukuranAkhir > 0;
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    // settings/init: readable without login (ONLY this document); creatable by signed-in user ONLY if not yet exists; updatable by admin only
+    match /settings/init {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && !initExists()
+        && isValidInit(incoming());
+      allow update: if isAdmin() && isValidInit(incoming());
+      allow delete: if false;
+    }
+
+    // Brand settings: readable by active users, writable only by admin
+    match /settings/brand {
+      allow get: if isActiveUser();
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidBrand(incoming());
+      allow delete: if false;
+    }
+
+    // Users collection: initial seed admin bootstrap only when settings/init does not exist; otherwise admin only
+    match /users/{userId} {
+      allow get: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == userId
+        && (
+          isAdmin() || (
+            request.auth.uid == userId
+            && !initExists()
+            && incoming().role == 'admin'
+            && incoming().status == 'aktif'
+          )
+        );
+      allow update: if isAdmin()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid;
+      allow delete: if isAdmin();
+    }
+
+    // Branches collection: admin full access; kasir reads only their assigned branch
+    match /branches/{branchId} {
+      allow get: if isAdmin() || (isActiveKasir() && currentUser().branchId == branchId);
+      allow list: if isAdmin() || (isActiveKasir() && resource.data.id == currentUser().branchId);
+      allow create, update: if isAdmin() && isValidId(branchId) && isValidBranch(incoming()) && incoming().id == branchId;
+      allow delete: if isAdmin() && isValidId(branchId);
+    }
+
+    // Menus collection: active users read, admin writes
+    match /menus/{menuId} {
+      allow get, list: if isActiveUser();
+      allow create, update: if isAdmin() && isValidId(menuId) && isValidMenu(incoming()) && incoming().id == menuId;
+      allow delete: if isAdmin() && isValidId(menuId);
+    }
+
+    // Atomic sequence counters for transaction numbering
+    match /counters/{counterId} {
+      allow get: if isAdmin()
+        || (isActiveKasir() && counterId.matches('^tx_' + currentUser().branchId + '_[0-9]{8}$'));
+      allow list: if false;
+      allow create: if isValidId(counterId)
+        && isValidCounter(incoming())
+        && incoming().seq == 1
+        && (
+          isAdmin()
+          || (isActiveKasir() && counterId.matches('^tx_' + currentUser().branchId + '_[0-9]{8}$') && incoming().branchId == currentUser().branchId)
+        );
+      allow update: if isValidId(counterId)
+        && isValidCounter(incoming())
+        && incoming().branchId == existing().branchId
+        && incoming().dateKey == existing().dateKey
+        && incoming().seq == existing().seq + 1
+        && (
+          isAdmin()
+          || (isActiveKasir() && counterId.matches('^tx_' + currentUser().branchId + '_[0-9]{8}$') && incoming().branchId == currentUser().branchId)
+        );
+      allow delete: if false;
+    }
+
+    // Transactions collection: kasir can create & read own branch only (no update/delete); admin can read & cancel (no delete)
+    match /transactions/{txId} {
+      allow get: if isAdmin() || (isActiveKasir() && existing().branchId == currentUser().branchId);
+      allow list: if isAdmin() || (isActiveKasir() && resource.data.branchId == currentUser().branchId);
+      allow create: if isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().id == txId
+        && incoming().status == 'selesai'
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/branches/$(incoming().branchId))
+        && (
+          isAdmin()
+          || (
+            isActiveKasir()
+            && incoming().branchId == currentUser().branchId
+            && incoming().kasirId == request.auth.uid
+          )
+        );
+      allow update: if isAdmin()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && existing().status == 'selesai'
+        && incoming().status == 'dibatalkan'
+        && incoming().alasanBatal is string && incoming().alasanBatal.size() >= 1 && incoming().alasanBatal.size() <= 300
+        && incoming().dibatalkanOleh is string && incoming().dibatalkanOleh.size() >= 1
+        && incoming().branchId == existing().branchId
+        && incoming().kasirId == existing().kasirId
+        && incoming().total == existing().total
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'alasanBatal', 'dibatalkanOleh', 'dibatalkanAt']);
+      allow delete: if false;
+    }
+
+    // Stocks collection: admin full access; kasir read/create/update own branch only
+    match /stocks/{stockId} {
+      allow get: if isAdmin() || (isActiveKasir() && existing().branchId == currentUser().branchId);
+      allow list: if isAdmin() || (isActiveKasir() && resource.data.branchId == currentUser().branchId);
+      allow create: if isValidId(stockId)
+        && isValidStock(incoming())
+        && incoming().id == stockId
+        && (isAdmin() || (isActiveKasir() && incoming().branchId == currentUser().branchId));
+      allow update: if isValidId(stockId)
+        && isValidStock(incoming())
+        && incoming().id == stockId
+        && incoming().branchId == existing().branchId
+        && (isAdmin() || (isActiveKasir() && existing().branchId == currentUser().branchId));
+      allow delete: if isAdmin() && isValidId(stockId);
+    }
+
+    // AuditLogs collection: admin reads all; active users can only create logs for their own actions; immutable
+    match /auditLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().createdAt == request.time
+        && (
+          isAdmin()
+          || (
+            isActiveKasir()
+            && incoming().olehId == request.auth.uid
+            && (incoming().branchId == currentUser().branchId || incoming().branchId == 'PUSAT')
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    // Expenses collection: kasir can read/create own branch only (no update/delete); admin can read, create, edit active, or cancel (no delete)
+    match /expenses/{expenseId} {
+      allow get: if isAdmin() || (isActiveKasir() && existing().branchId == currentUser().branchId);
+      allow list: if isAdmin() || (isActiveKasir() && resource.data.branchId == currentUser().branchId);
+      allow create: if isValidId(expenseId)
+        && isValidExpense(incoming())
+        && incoming().status == 'aktif'
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/branches/$(incoming().branchId))
+        && (
+          isAdmin()
+          || (
+            isActiveKasir()
+            && incoming().branchId == currentUser().branchId
+            && incoming().dibuatOleh == request.auth.uid
+          )
+        );
+      allow update: if isAdmin()
+        && isValidId(expenseId)
+        && isValidExpense(incoming())
+        && existing().status == 'aktif'
+        && incoming().dibuatOleh == existing().dibuatOleh
+        && incoming().dibuatOlehNama == existing().dibuatOlehNama
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            incoming().status == 'aktif'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'branchId', 'tanggal', 'kategori', 'deskripsi', 'nominal', 'metodeBayar', 'catatan', 'fotoNotaId'
+            ])
+            && exists(/databases/$(database)/documents/branches/$(incoming().branchId))
+          )
+          || (
+            incoming().status == 'dibatalkan'
+            && incoming().alasanBatal is string
+            && incoming().alasanBatal.size() >= 1
+            && incoming().alasanBatal.size() <= 300
+            && incoming().dibatalkanOleh is string
+            && incoming().dibatalkanOleh.size() >= 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'alasanBatal', 'dibatalkanOleh'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Images collection: lazy-loaded compressed receipt images; kasir can get/create own branch only; admin can get/create/delete
+    match /images/{imageId} {
+      allow get: if isAdmin() || (isActiveKasir() && existing().branchId == currentUser().branchId);
+      allow list: if false;
+      allow create: if isValidId(imageId)
+        && isValidImage(incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/branches/$(incoming().branchId))
+        && (
+          isAdmin()
+          || (
+            isActiveKasir()
+            && incoming().branchId == currentUser().branchId
+            && incoming().dibuatOleh == request.auth.uid
+          )
+        );
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(imageId);
+    }
+  }
+}

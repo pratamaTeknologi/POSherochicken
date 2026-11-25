@@ -1,0 +1,12 @@
+{
+  "projectId": "pendataan-perusahaan",
+  "appId": "1:269946804093:web:b4de56af78d548c0e21e14",
+  "apiKey": "AIzaSyCkmO-IQHdfFD9XtxHHYoAyz4gMMkXXOe0",
+  "authDomain": "pendataan-perusahaan.firebaseapp.com",
+  "firestoreDatabaseId": "firestoreherochicken",
+  "storageBucket": "pendataan-perusahaan.appspot.com",
+  "messagingSenderId": "269946804093",
+  "measurementId": "",
+  "oAuthClientId": "269946804093-5asuqa3gnnedpa15s12oq1jagdb1qac0.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
+}
