@@ -1,8 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   Activity,
   BarChart3,
   Building2,
+  CalendarCheck,
+  ChevronDown,
+  ChevronRight,
   ClipboardList,
   HelpCircle,
   KeyRound,
@@ -11,6 +14,7 @@ import {
   Package,
   Settings,
   TrendingUp,
+  UserCheck,
   Users,
   UtensilsCrossed,
   Wallet,
@@ -25,6 +29,7 @@ export type AdminTab =
   | 'menus'
   | 'branches'
   | 'employees'
+  | 'attendance'
   | 'expenses'
   | 'reports'
   | 'profitloss'
@@ -67,13 +72,102 @@ export function AdminLayout({
   children,
 }: AdminLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [employeeMenuOpen, setEmployeeMenuOpen] = useState(
+    activeTab === 'employees' || activeTab === 'attendance'
+  );
 
-  const currentTitle = NAV_ITEMS.find((n) => n.id === activeTab)?.label ?? 'Dashboard';
+  useEffect(() => {
+    if (activeTab === 'employees' || activeTab === 'attendance') {
+      setEmployeeMenuOpen(true);
+    }
+  }, [activeTab]);
+
+  const currentTitle =
+    activeTab === 'attendance'
+      ? 'Absensi'
+      : (NAV_ITEMS.find((n) => n.id === activeTab)?.label ?? 'Dashboard');
 
   const handleNavClick = (tab: AdminTab) => {
     onSelectTab(tab);
     setMobileMenuOpen(false);
   };
+
+  const renderNavItems = () =>
+    NAV_ITEMS.map((item) => {
+      const Icon = item.icon;
+      if (item.id === 'employees') {
+        const groupActive = activeTab === 'employees' || activeTab === 'attendance';
+        return (
+          <div key={item.id}>
+            <button
+              type="button"
+              onClick={() => setEmployeeMenuOpen((prev) => !prev)}
+              aria-expanded={employeeMenuOpen}
+              className={`w-full min-h-[44px] flex items-center justify-between gap-3 rounded-lg px-3.5 py-2.5 text-sm font-bold text-left whitespace-nowrap ${
+                groupActive && !employeeMenuOpen
+                  ? 'bg-neutral-800 text-[#FFEB2B] border-[0.4px] border-[#FFEB2B]/60'
+                  : 'text-white hover:bg-neutral-800 border-[0.4px] border-transparent'
+              }`}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <Icon className="h-5 w-5 shrink-0" />
+                <span>{item.label}</span>
+              </span>
+              {employeeMenuOpen ? (
+                <ChevronDown className="h-4 w-4 shrink-0" />
+              ) : (
+                <ChevronRight className="h-4 w-4 shrink-0" />
+              )}
+            </button>
+            {employeeMenuOpen && (
+              <div className="ml-5 pl-2.5 border-l-[0.4px] border-neutral-600 mt-1 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('employees')}
+                  className={`w-full min-h-[38px] flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-bold text-left whitespace-nowrap ${
+                    activeTab === 'employees'
+                      ? 'bg-[#FFEB2B] text-[#222222] border-[0.4px] border-[#FFEB2B]'
+                      : 'text-neutral-200 hover:bg-neutral-800 border-[0.4px] border-transparent'
+                  }`}
+                >
+                  <UserCheck className="h-4 w-4 shrink-0" />
+                  <span>Data Karyawan</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('attendance')}
+                  className={`w-full min-h-[38px] flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-bold text-left whitespace-nowrap ${
+                    activeTab === 'attendance'
+                      ? 'bg-[#FFEB2B] text-[#222222] border-[0.4px] border-[#FFEB2B]'
+                      : 'text-neutral-200 hover:bg-neutral-800 border-[0.4px] border-transparent'
+                  }`}
+                >
+                  <CalendarCheck className="h-4 w-4 shrink-0" />
+                  <span>Absensi</span>
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      const active = activeTab === item.id;
+      return (
+        <button
+          key={item.id}
+          type="button"
+          onClick={() => handleNavClick(item.id)}
+          className={`w-full min-h-[44px] flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-bold text-left whitespace-nowrap ${
+            active
+              ? 'bg-[#FFEB2B] text-[#222222] border-[0.4px] border-[#FFEB2B]'
+              : 'text-white hover:bg-neutral-800 border-[0.4px] border-transparent'
+          }`}
+        >
+          <Icon className="h-5 w-5 shrink-0" />
+          <span>{item.label}</span>
+        </button>
+      );
+    });
 
   return (
     <div className="min-h-screen bg-[#FFFDF5] text-[#222222] flex">
@@ -91,26 +185,8 @@ export function AdminLayout({
           </div>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1.5" aria-label="Menu Admin">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleNavClick(item.id)}
-                className={`w-full min-h-[44px] flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-bold text-left whitespace-nowrap ${
-                  active
-                    ? 'bg-[#FFEB2B] text-[#222222] border-[0.4px] border-[#FFEB2B]'
-                    : 'text-white hover:bg-neutral-800 border-[0.4px] border-transparent'
-                }`}
-              >
-                <Icon className="h-5 w-5 shrink-0" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
+        <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto" aria-label="Menu Admin">
+          {renderNavItems()}
         </nav>
 
         <div className="p-4 border-t-[0.4px] border-neutral-700 text-xs text-neutral-300 space-y-1">
@@ -145,25 +221,7 @@ export function AdminLayout({
               </button>
             </div>
             <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto" aria-label="Menu Mobile Admin">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleNavClick(item.id)}
-                    className={`w-full min-h-[44px] flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-bold text-left whitespace-nowrap ${
-                      active
-                        ? 'bg-[#FFEB2B] text-[#222222]'
-                        : 'text-white hover:bg-neutral-800'
-                    }`}
-                  >
-                    <Icon className="h-5 w-5 shrink-0" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
+              {renderNavItems()}
             </nav>
           </aside>
         </div>

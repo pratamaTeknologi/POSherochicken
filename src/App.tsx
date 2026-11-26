@@ -31,6 +31,7 @@ import { ChangePasswordPage } from './components/ChangePasswordPage';
 import { LoginPage } from './components/LoginPage';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { AdminLayout, type AdminTab } from './components/admin/AdminLayout';
+import { AttendancePage } from './components/admin/AttendancePage';
 import { AuditLogPage } from './components/admin/AuditLogPage';
 import { BranchManagement } from './components/admin/BranchManagement';
 import { BrandSettingsPage } from './components/admin/BrandSettingsPage';
@@ -279,6 +280,7 @@ function HeroChickenApp() {
             actor={currentUser}
           />
         )}
+        {adminTab === 'attendance' && <AttendancePage />}
         {adminTab === 'expenses' && (
           <ExpenseManagement
             expenses={expenses}
