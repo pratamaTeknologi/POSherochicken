@@ -17,28 +17,62 @@
 @media print {
   @page {
     margin: 0;
+    size: 58mm auto;
+  }
+
+  @page receipt58 {
+    margin: 0;
+    size: 58mm auto;
+  }
+
+  @page receipt80 {
+    margin: 0;
     size: 80mm auto;
   }
 
+  html,
   body {
     background: #FFFFFF !important;
     color: #000000 !important;
     margin: 0 !important;
     padding: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  body > *:not(#thermal-print-portal) {
+    display: none !important;
   }
 
   .no-print {
     display: none !important;
   }
 
-  .print-only-root {
-    position: static !important;
+  #thermal-print-portal {
     display: block !important;
-    width: 100% !important;
-    max-width: 80mm !important;
-    margin: 0 auto !important;
-    padding: 4mm !important;
+    position: static !important;
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 2mm 3mm !important;
     border: none !important;
     box-shadow: none !important;
+  }
+
+  #thermal-print-portal.print-paper-58 {
+    page: receipt58;
+    width: 58mm !important;
+    max-width: 58mm !important;
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+  }
+
+  #thermal-print-portal.print-paper-80 {
+    page: receipt80;
+    width: 80mm !important;
+    max-width: 80mm !important;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
   }
 }
