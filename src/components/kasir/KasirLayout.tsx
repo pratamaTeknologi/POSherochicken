@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { History, KeyRound, LogOut, Package, ShoppingBag, Wallet } from 'lucide-react';
 import type { AppUser, Branch, BrandSettings } from '../../types/index';
 import { BrandLogo } from '../BrandLogo';
+import { HeaderClock } from '../HeaderClock';
 
 export type KasirTab = 'pos' | 'history' | 'expenses' | 'stock' | 'password';
 
@@ -109,14 +110,17 @@ export function KasirLayout({
           </button>
         </nav>
 
-        <button
-          type="button"
-          onClick={onLogout}
-          className="min-h-[44px] inline-flex items-center gap-2 rounded-lg border-[0.4px] border-white bg-[#DD3010] px-4 py-2 text-sm font-extrabold text-white hover:bg-[#b8260b] whitespace-nowrap"
-        >
-          <LogOut className="h-4 w-4" />
-          <span>Keluar</span>
-        </button>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <HeaderClock variant="dark" />
+          <button
+            type="button"
+            onClick={onLogout}
+            className="min-h-[44px] inline-flex items-center gap-2 rounded-lg border-[0.4px] border-white bg-[#DD3010] px-4 py-2 text-sm font-extrabold text-white hover:bg-[#b8260b] whitespace-nowrap"
+          >
+            <LogOut className="h-4 w-4" />
+            <span>Keluar</span>
+          </button>
+        </div>
       </header>
 
       {isBlocked && activeTab !== 'password' ? (

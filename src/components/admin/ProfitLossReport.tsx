@@ -17,7 +17,8 @@ import {
   getWIBISODate,
   getWIBMonthStartISO,
 } from '../../utils/format';
-import { computeProfitLossStats, exportProfitLossToCsv } from '../../utils/pos';
+import { exportProfitLossToExcel } from '../../utils/excel';
+import { computeProfitLossStats } from '../../utils/pos';
 
 type DatePreset = 'today' | '7days' | 'month' | 'custom';
 
@@ -69,17 +70,13 @@ export function ProfitLossReport({
     [transactions, expenses, branches, startDate, endDate, branchFilter]
   );
 
-  const handleExportCsv = () => {
-    const csv = exportProfitLossToCsv(stats, startDate, endDate);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `laba-rugi-hero-chicken-${startDate || 'all'}-${endDate || 'all'}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+  const handleExportExcel = () => {
+    exportProfitLossToExcel(
+      stats,
+      startDate,
+      endDate,
+      `laba-rugi-hero-chicken-${startDate || 'all'}-${endDate || 'all'}.xlsx`
+    );
   };
 
   const formatYAxis = (val: number) =>
@@ -122,11 +119,11 @@ export function ProfitLossReport({
 
           <button
             type="button"
-            onClick={handleExportCsv}
+            onClick={handleExportExcel}
             className="min-h-[40px] inline-flex items-center gap-2 rounded-lg border-[0.4px] border-[#222222] bg-[#FFEB2B] px-4 py-1.5 text-sm font-extrabold text-[#222222] hover:bg-[#FFB81C] whitespace-nowrap"
           >
             <Download className="h-4 w-4" />
-            <span>Export CSV</span>
+            <span>Export Excel</span>
           </button>
         </div>
 

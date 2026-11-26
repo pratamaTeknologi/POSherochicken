@@ -17,6 +17,7 @@ import {
   calculateCartTotal,
   calculateCashChange,
   removeFromCart,
+  removeMenuFromCart,
   updateCartNote,
   updateCartQty,
 } from '../../utils/pos';
@@ -71,6 +72,14 @@ export function KasirPOS({ menus, branch, kasir, brand }: KasirPOSProps) {
   const cashCalc = calculateCashChange(cartTotal, uangDiterimaNum);
 
   const handleMenuTap = (menu: MenuItem) => {
+    if (pickMenu?.id === menu.id) {
+      setPickMenu(null);
+      return;
+    }
+    if (cart.some((item) => item.menuId === menu.id)) {
+      setCart((prev) => removeMenuFromCart(prev, menu.id));
+      return;
+    }
     if (menu.levelPedasTersedia && menu.levelPedasTersedia.length > 0) {
       setPickMenu(menu);
       setPickLevel(menu.levelPedasTersedia[0]);
@@ -182,10 +191,10 @@ export function KasirPOS({ menus, branch, kasir, brand }: KasirPOSProps) {
                 type="button"
                 onClick={() => handleMenuTap(menu)}
                 aria-pressed={isSelected}
-                className={`rounded-lg border-[0.4px] bg-white overflow-hidden text-left flex flex-col justify-between shadow-[0_2px_8px_rgba(34,34,34,0.08)] transition-colors focus-visible:outline-none focus-visible:border-[#DD3010] focus-visible:ring-[0.4px] focus-visible:ring-[#DD3010] active:border-[#DD3010] active:ring-[0.4px] active:ring-[#DD3010] ${
+                className={`rounded-lg bg-white overflow-hidden text-left flex flex-col justify-between shadow-[0_2px_8px_rgba(34,34,34,0.08)] transition-colors focus-visible:outline-none focus-visible:border-2 focus-visible:border-[#DD3010] active:border-2 active:border-[#DD3010] ${
                   isSelected
-                    ? 'border-[#DD3010] ring-[0.4px] ring-[#DD3010]'
-                    : 'border-[#222222]/50 hover:border-[#FFB81C] hover:ring-[0.4px] hover:ring-[#FFB81C]'
+                    ? 'border-2 border-[#DD3010] ring-2 ring-[#DD3010]/25'
+                    : 'border-[0.4px] border-[#222222]/50 hover:border-[#FFB81C] hover:ring-[0.4px] hover:ring-[#FFB81C]'
                 }`}
               >
                 <div className="w-full aspect-[4/3] border-b-[0.4px] border-[#222222] overflow-hidden bg-[#FFEB2B] flex items-center justify-center">

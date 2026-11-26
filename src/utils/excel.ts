@@ -1,0 +1,206 @@
+import * as XLSX from 'xlsx';
+import type { Branch, Expense, Transaction } from '../types/index';
+import { formatDateTimeWIB, formatDateWIB } from './format';
+import type { ProfitLossStats } from './pos';
+
+export interface ExcelSheetData {
+  name: string;
+  rows: Array<Array<string | number>>;
+}
+
+function computeColumnWidths(rows: Array<Array<string | number>>): Array<{ wch: number }> {
+  const maxCols = rows.reduce((max, r) => Math.max(max, r.length), 0);
+  const widths: Array<{ wch: number }> = [];
+  for (let c = 0; c < maxCols; c++) {
+    let maxLen = 10;
+    for (const row of rows) {
+      const cell = row[c];
+      const len = cell !== undefined && cell !== null ? String(cell).length : 0;
+      if (len > maxLen) maxLen = len;
+    }
+    widths.push({ wch: Math.min(maxLen + 3, 48) });
+  }
+  return widths;
+}
+
+export function createExcelWorkbook(sheets: ExcelSheetData[]): XLSX.WorkBook {
+  const wb = XLSX.utils.book_new();
+  for (const sheet of sheets) {
+    const ws = XLSX.utils.aoa_to_sheet(sheet.rows);
+    ws['!cols'] = computeColumnWidths(sheet.rows);
+    XLSX.utils.book_append_sheet(wb, ws, sheet.name.slice(0, 31));
+  }
+  return wb;
+}
+
+function downloadWorkbook(wb: XLSX.WorkBook, filename: string): void {
+  XLSX.writeFile(wb, filename);
+}
+
+export function buildTransactionsExcelRows(
+  transactions: Transaction[],
+  branches: Branch[]
+): Array<Array<string | number>> {
+  const branchMap = new Map(branches.map((b) => [b.id, b.nama]));
+  const headers: Array<string | number> = [
+    'No. Transaksi',
+    'Tanggal & Jam (WIB)',
+    'Cabang',
+    'Kasir',
+    'Daftar Menu',
+    'Total (Rp)',
+    'Metode Bayar',
+    'Uang Diterima (Rp)',
+    'Kembalian (Rp)',
+    'Status',
+    'Alasan Batal',
+  ];
+
+  const rows = transactions.map((tx) => {
+    const itemsText = tx.items
+      .map((i) => {
+        const extras = [i.levelPedas, i.catatan].filter(Boolean).join(', ');
+        return `${i.qty}x ${i.nama}${extras ? ` (${extras})` : ''}`;
+      })
+      .join('; ');
+
+    return [
+      tx.nomorTransaksi,
+      formatDateTimeWIB(tx.createdAt),
+      branchMap.get(tx.branchId) || tx.branchNama || tx.branchId,
+      tx.kasirNama,
+      itemsText,
+      tx.total,
+      tx.metodeBayar,
+      tx.uangDiterima,
+      tx.kembalian,
+      tx.status,
+      tx.alasanBatal ?? '',
+    ];
+  });
+
+  return [headers, ...rows];
+}
+
+export function exportTransactionsToExcel(
+  transactions: Transaction[],
+  branches: Branch[],
+  filename: string
+): void {
+  const rows = buildTransactionsExcelRows(transactions, branches);
+  const wb = createExcelWorkbook([{ name: 'Laporan Penjualan', rows }]);
+  downloadWorkbook(wb, filename);
+}
+
+export function buildExpensesExcelRows(
+  expenses: Expense[],
+  branches: Branch[]
+): Array<Array<string | number>> {
+  const branchMap = new Map(branches.map((b) => [b.id, b.nama]));
+  const headers: Array<string | number> = [
+    'Tanggal (WIB)',
+    'Cabang',
+    'Kategori',
+    'Deskripsi',
+    'Nominal (Rp)',
+    'Metode Bayar',
+    'Catatan',
+    'Dicatat Oleh',
+    'Status',
+    'Alasan Batal',
+    'Dibatalkan Oleh',
+  ];
+
+  const rows = expenses.map((exp) => [
+    formatDateWIB(exp.tanggal),
+    branchMap.get(exp.branchId) || exp.branchId,
+    exp.kategori,
+    exp.deskripsi,
+    exp.nominal,
+    exp.metodeBayar,
+    exp.catatan ?? '',
+    exp.dibuatOlehNama,
+    exp.status,
+    exp.alasanBatal ?? '',
+    exp.dibatalkanOleh ?? '',
+  ]);
+
+  return [headers, ...rows];
+}
+
+export function exportExpensesToExcel(
+  expenses: Expense[],
+  branches: Branch[],
+  filename: string
+): void {
+  const rows = buildExpensesExcelRows(expenses, branches);
+  const wb = createExcelWorkbook([{ name: 'Pengeluaran', rows }]);
+  downloadWorkbook(wb, filename);
+}
+
+export function buildProfitLossExcelSheets(
+  stats: ProfitLossStats,
+  startIso: string,
+  endIso: string
+): ExcelSheetData[] {
+  const periode = `${startIso || '-'} s/d ${endIso || '-'}`;
+
+  const branchRows: Array<Array<string | number>> = [
+    [
+      'Cabang',
+      'Kode',
+      'Periode (WIB)',
+      'Total Omzet (Rp)',
+      'Total Pengeluaran (Rp)',
+      'Laba Bersih (Rp)',
+    ],
+    ...stats.branchComparison.map((b) => [
+      b.branchNama,
+      b.branchKode,
+      periode,
+      b.omzet,
+      b.pengeluaran,
+      b.laba,
+    ]),
+    [
+      'TOTAL KESELURUHAN',
+      '-',
+      periode,
+      stats.totalOmzet,
+      stats.totalPengeluaran,
+      stats.labaBersih,
+    ],
+  ];
+
+  const categoryRows: Array<Array<string | number>> = [
+    ['Kategori Pengeluaran', 'Periode (WIB)', 'Total (Rp)'],
+    ...stats.categoryBreakdown.map((c) => [c.kategori, periode, c.total]),
+  ];
+
+  const dailyRows: Array<Array<string | number>> = [
+    ['Tanggal (WIB)', 'Omzet (Rp)', 'Pengeluaran (Rp)', 'Laba Harian (Rp)'],
+    ...stats.dailySeries.map((d) => [
+      d.isoDate,
+      d.omzet,
+      d.pengeluaran,
+      d.omzet - d.pengeluaran,
+    ]),
+  ];
+
+  return [
+    { name: 'Laba Rugi Cabang', rows: branchRows },
+    { name: 'Pengeluaran Kategori', rows: categoryRows },
+    { name: 'Rincian Harian', rows: dailyRows },
+  ];
+}
+
+export function exportProfitLossToExcel(
+  stats: ProfitLossStats,
+  startIso: string,
+  endIso: string,
+  filename: string
+): void {
+  const sheets = buildProfitLossExcelSheets(stats, startIso, endIso);
+  const wb = createExcelWorkbook(sheets);
+  downloadWorkbook(wb, filename);
+}

@@ -10,6 +10,7 @@ import {
   exportProfitLossToCsv,
   exportTransactionsToCsv,
   removeFromCart,
+  removeMenuFromCart,
   updateCartNote,
   updateCartQty,
 } from './pos';
@@ -51,6 +52,16 @@ test('POS cart handles spicy levels, notes, quantities, and totals', () => {
 
   cart = removeFromCart(cart, cart[0].cartKey);
   assert.equal(cart.length, 0);
+
+  // removeMenuFromCart clears all variants of the selected menu
+  const otherMenu: MenuItem = { ...sampleMenu, id: 'm2', nama: 'Es Teh Manis', harga: 5000, levelPedasTersedia: [] };
+  let multiCart = addToCart([], sampleMenu, 'Level 1', '');
+  multiCart = addToCart(multiCart, sampleMenu, 'Level 3', 'Ekstra sambal');
+  multiCart = addToCart(multiCart, otherMenu, '', '');
+  assert.equal(multiCart.length, 3);
+  multiCart = removeMenuFromCart(multiCart, 'm1');
+  assert.equal(multiCart.length, 1);
+  assert.equal(multiCart[0].menuId, 'm2');
 });
 
 test('Cash change validation rejects insufficient tender', () => {

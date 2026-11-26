@@ -6,10 +6,13 @@ import type { AppUser, Branch, BrandSettings, Transaction } from '../../types/in
 import {
   formatDateTimeWIB,
   formatRupiah,
+  getWIBDatePresetRange,
   getWIBISODate,
   isTimestampInWIBDateRange,
+  type DatePreset,
 } from '../../utils/format';
-import { exportTransactionsToCsv } from '../../utils/pos';
+import { exportTransactionsToExcel } from '../../utils/excel';
+import { DatePresetSelector } from '../DatePresetSelector';
 import { ReceiptModal } from '../ReceiptModal';
 
 interface SalesReportProps {
@@ -22,8 +25,18 @@ interface SalesReportProps {
 export function SalesReport({ transactions, branches, brand, actor }: SalesReportProps) {
   const todayIso = getWIBISODate(new Date());
   const [branchFilter, setBranchFilter] = useState<string>('ALL');
+  const [preset, setPreset] = useState<DatePreset>('today');
   const [startDate, setStartDate] = useState<string>(todayIso);
   const [endDate, setEndDate] = useState<string>(todayIso);
+
+  const handleSelectPreset = (next: DatePreset) => {
+    setPreset(next);
+    if (next !== 'custom') {
+      const range = getWIBDatePresetRange(next);
+      setStartDate(range.startDate);
+      setEndDate(range.endDate);
+    }
+  };
 
   const [receiptTx, setReceiptTx] = useState<Transaction | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Transaction | null>(null);
@@ -55,17 +68,12 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
     return { omzet, selesaiCount, batalCount };
   }, [filteredTx]);
 
-  const handleExportCsv = () => {
-    const csv = exportTransactionsToCsv(filteredTx, branches);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `laporan-hero-chicken-${startDate || 'all'}-${endDate || 'all'}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+  const handleExportExcel = () => {
+    exportTransactionsToExcel(
+      filteredTx,
+      branches,
+      `laporan-penjualan-hero-chicken-${startDate || 'all'}-${endDate || 'all'}.xlsx`
+    );
   };
 
   const handleCancelSubmit = async (e: FormEvent) => {
@@ -92,61 +100,73 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
   return (
     <div className="space-y-5">
       {/* Filter Bar */}
-      <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
-        <div>
-          <label htmlFor="report-branch" className="block text-xs font-bold text-neutral-600 mb-1">
-            Cabang
-          </label>
-          <select
-            id="report-branch"
-            value={branchFilter}
-            onChange={(e) => setBranchFilter(e.target.value)}
-            className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
+      <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-4 space-y-4 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <DatePresetSelector value={preset} onChange={handleSelectPreset} />
+
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={filteredTx.length === 0}
+            className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-lg border-[0.4px] border-[#222222] bg-[#FFEB2B] px-4 py-1.5 text-sm font-extrabold text-[#222222] hover:bg-[#FFB81C] disabled:opacity-50 whitespace-nowrap"
           >
-            <option value="ALL">Semua Cabang</option>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.nama} ({b.kode})
-              </option>
-            ))}
-          </select>
+            <Download className="h-4 w-4" />
+            <span>Export Excel</span>
+          </button>
         </div>
 
-        <div>
-          <label htmlFor="report-start" className="block text-xs font-bold text-neutral-600 mb-1">
-            Dari Tanggal (WIB)
-          </label>
-          <input
-            id="report-start"
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
-          />
-        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label htmlFor="report-branch" className="block text-xs font-bold text-neutral-600 mb-1">
+              Cabang
+            </label>
+            <select
+              id="report-branch"
+              value={branchFilter}
+              onChange={(e) => setBranchFilter(e.target.value)}
+              className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
+            >
+              <option value="ALL">Semua Cabang</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.nama} ({b.kode})
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div>
-          <label htmlFor="report-end" className="block text-xs font-bold text-neutral-600 mb-1">
-            Sampai Tanggal (WIB)
-          </label>
-          <input
-            id="report-end"
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
-          />
-        </div>
+          <div>
+            <label htmlFor="report-start" className="block text-xs font-bold text-neutral-600 mb-1">
+              Dari Tanggal (WIB)
+            </label>
+            <input
+              id="report-start"
+              type="date"
+              value={startDate}
+              onChange={(e) => {
+                setPreset('custom');
+                setStartDate(e.target.value);
+              }}
+              className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
+            />
+          </div>
 
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          disabled={filteredTx.length === 0}
-          className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg border-[0.4px] border-[#222222] bg-[#FFEB2B] px-4 py-2 text-sm font-extrabold text-[#222222] hover:bg-[#FFB81C] disabled:opacity-50 whitespace-nowrap"
-        >
-          <Download className="h-4 w-4" />
-          <span>Export CSV</span>
-        </button>
+          <div>
+            <label htmlFor="report-end" className="block text-xs font-bold text-neutral-600 mb-1">
+              Sampai Tanggal (WIB)
+            </label>
+            <input
+              id="report-end"
+              type="date"
+              value={endDate}
+              onChange={(e) => {
+                setPreset('custom');
+                setEndDate(e.target.value);
+              }}
+              className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
+            />
+          </div>
+        </div>
       </div>
 
       {/* Summary Cards */}

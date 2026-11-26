@@ -116,6 +116,10 @@ export function removeFromCart(cart: CartItem[], cartKey: string): CartItem[] {
   return cart.filter((item) => item.cartKey !== cartKey);
 }
 
+export function removeMenuFromCart(cart: CartItem[], menuId: string): CartItem[] {
+  return cart.filter((item) => item.menuId !== menuId);
+}
+
 export function calculateCartTotal(cart: CartItem[]): number {
   return cart.reduce((sum, item) => sum + item.harga * item.qty, 0);
 }

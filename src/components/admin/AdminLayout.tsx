@@ -4,6 +4,7 @@ import {
   BarChart3,
   Building2,
   ClipboardList,
+  HelpCircle,
   KeyRound,
   LogOut,
   Menu,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { AppUser, BrandSettings } from '../../types/index';
 import { BrandLogo } from '../BrandLogo';
+import { HeaderClock } from '../HeaderClock';
 
 export type AdminTab =
   | 'dashboard'
@@ -29,7 +31,8 @@ export type AdminTab =
   | 'stocks'
   | 'brand'
   | 'logs'
-  | 'password';
+  | 'password'
+  | 'help';
 
 interface AdminLayoutProps {
   activeTab: AdminTab;
@@ -52,6 +55,7 @@ const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: typeof BarChart3 }> 
   { id: 'brand', label: 'Pengaturan Brand', icon: Settings },
   { id: 'logs', label: 'Log Aktivitas', icon: Activity },
   { id: 'password', label: 'Ganti Password', icon: KeyRound },
+  { id: 'help', label: 'Bantuan', icon: HelpCircle },
 ];
 
 export function AdminLayout({
@@ -182,7 +186,8 @@ export function AdminLayout({
             </h1>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            <HeaderClock variant="light" />
             <span className="hidden sm:inline text-sm font-bold text-[#222222]">
               {user.nama}
             </span>

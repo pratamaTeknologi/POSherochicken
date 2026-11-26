@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   formatAngka,
+  formatLiveClockWIB,
   formatRupiah,
   formatTransactionNumber,
   getLastNDaysWIB,
   getWIBDateKey,
+  getWIBDatePresetRange,
   getWIBISODate,
   isTimestampInWIBDateRange,
   parseRupiahInput,
@@ -40,4 +42,27 @@ test('Transaction number and branch code formatting', () => {
   assert.equal(sanitizeBranchCode('jkt-1'), 'JKT');
   assert.equal(formatTransactionNumber('jkt', '20261125', 1), 'HC-JKT-20261125-0001');
   assert.equal(formatTransactionNumber('BDG', '20261125', 42), 'HC-BDG-20261125-0042');
+});
+
+test('Live WIB clock formatting displays accurate HH:MM:SS WIB and date', () => {
+  const utcInstant = new Date('2026-11-24T18:05:09Z'); // 2026-11-25 01:05:09 WIB
+  const clock = formatLiveClockWIB(utcInstant);
+  assert.equal(clock.waktu, '01:05:09 WIB');
+  assert.match(clock.tanggal, /25.*Nov.*2026/);
+});
+
+test('WIB date preset ranges compute today, 7days, and month accurately', () => {
+  const ref = new Date('2026-11-24T18:05:09Z'); // 2026-11-25 WIB
+  assert.deepEqual(getWIBDatePresetRange('today', ref), {
+    startDate: '2026-11-25',
+    endDate: '2026-11-25',
+  });
+  assert.deepEqual(getWIBDatePresetRange('7days', ref), {
+    startDate: '2026-11-19',
+    endDate: '2026-11-25',
+  });
+  assert.deepEqual(getWIBDatePresetRange('month', ref), {
+    startDate: '2026-11-01',
+    endDate: '2026-11-25',
+  });
 });

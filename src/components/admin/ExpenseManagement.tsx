@@ -15,13 +15,16 @@ import {
   formatAngka,
   formatDateWIB,
   formatRupiah,
+  getWIBDatePresetRange,
   getWIBISODate,
   getWIBMonthStartISO,
   isTimestampInWIBDateRange,
   parseRupiahInput,
   toDate,
+  type DatePreset,
 } from '../../utils/format';
-import { exportExpensesToCsv } from '../../utils/pos';
+import { exportExpensesToExcel } from '../../utils/excel';
+import { DatePresetSelector } from '../DatePresetSelector';
 import { ImageUploader } from '../ImageUploader';
 import { NotaViewerModal } from '../NotaViewerModal';
 
@@ -37,8 +40,18 @@ export function ExpenseManagement({ expenses, branches, actor }: ExpenseManageme
 
   const [branchFilter, setBranchFilter] = useState<string>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [preset, setPreset] = useState<DatePreset>('month');
   const [startDate, setStartDate] = useState<string>(monthStartIso);
   const [endDate, setEndDate] = useState<string>(todayIso);
+
+  const handleSelectPreset = (next: DatePreset) => {
+    setPreset(next);
+    if (next !== 'custom') {
+      const range = getWIBDatePresetRange(next);
+      setStartDate(range.startDate);
+      setEndDate(range.endDate);
+    }
+  };
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
@@ -235,17 +248,12 @@ export function ExpenseManagement({ expenses, branches, actor }: ExpenseManageme
     }
   };
 
-  const handleExportCsv = () => {
-    const csv = exportExpensesToCsv(filteredExpenses, branches);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `pengeluaran-hero-chicken-${startDate || 'all'}-${endDate || 'all'}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+  const handleExportExcel = () => {
+    exportExpensesToExcel(
+      filteredExpenses,
+      branches,
+      `pengeluaran-hero-chicken-${startDate || 'all'}-${endDate || 'all'}.xlsx`
+    );
   };
 
   return (
@@ -258,12 +266,12 @@ export function ExpenseManagement({ expenses, branches, actor }: ExpenseManageme
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleExportCsv}
+            onClick={handleExportExcel}
             disabled={filteredExpenses.length === 0}
             className="min-h-[44px] inline-flex items-center gap-2 rounded-lg border-[0.4px] border-[#222222] bg-white px-4 py-2 text-sm font-bold text-[#222222] hover:bg-[#FFFDF5] disabled:opacity-50 whitespace-nowrap"
           >
             <Download className="h-4 w-4" />
-            <span>Export CSV</span>
+            <span>Export Excel</span>
           </button>
           <button
             type="button"
@@ -278,69 +286,79 @@ export function ExpenseManagement({ expenses, branches, actor }: ExpenseManageme
       </div>
 
       {/* Filter Bar */}
-      <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
-        <div>
-          <label htmlFor="exp-filter-branch" className="block text-xs font-bold text-neutral-600 mb-1">
-            Cabang
-          </label>
-          <select
-            id="exp-filter-branch"
-            value={branchFilter}
-            onChange={(e) => setBranchFilter(e.target.value)}
-            className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
-          >
-            <option value="ALL">Semua Cabang</option>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.nama} ({b.kode})
-              </option>
-            ))}
-          </select>
-        </div>
+      <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-4 space-y-4 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
+        <DatePresetSelector value={preset} onChange={handleSelectPreset} />
 
-        <div>
-          <label htmlFor="exp-filter-cat" className="block text-xs font-bold text-neutral-600 mb-1">
-            Kategori
-          </label>
-          <select
-            id="exp-filter-cat"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
-          >
-            <option value="ALL">Semua Kategori</option>
-            {EXPENSE_CATEGORIES.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-          </select>
-        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div>
+            <label htmlFor="exp-filter-branch" className="block text-xs font-bold text-neutral-600 mb-1">
+              Cabang
+            </label>
+            <select
+              id="exp-filter-branch"
+              value={branchFilter}
+              onChange={(e) => setBranchFilter(e.target.value)}
+              className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
+            >
+              <option value="ALL">Semua Cabang</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.nama} ({b.kode})
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div>
-          <label htmlFor="exp-filter-start" className="block text-xs font-bold text-neutral-600 mb-1">
-            Dari Tanggal (WIB)
-          </label>
-          <input
-            id="exp-filter-start"
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
-          />
-        </div>
+          <div>
+            <label htmlFor="exp-filter-cat" className="block text-xs font-bold text-neutral-600 mb-1">
+              Kategori
+            </label>
+            <select
+              id="exp-filter-cat"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
+            >
+              <option value="ALL">Semua Kategori</option>
+              {EXPENSE_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div>
-          <label htmlFor="exp-filter-end" className="block text-xs font-bold text-neutral-600 mb-1">
-            Sampai Tanggal (WIB)
-          </label>
-          <input
-            id="exp-filter-end"
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
-          />
+          <div>
+            <label htmlFor="exp-filter-start" className="block text-xs font-bold text-neutral-600 mb-1">
+              Dari Tanggal (WIB)
+            </label>
+            <input
+              id="exp-filter-start"
+              type="date"
+              value={startDate}
+              onChange={(e) => {
+                setPreset('custom');
+                setStartDate(e.target.value);
+              }}
+              className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="exp-filter-end" className="block text-xs font-bold text-neutral-600 mb-1">
+              Sampai Tanggal (WIB)
+            </label>
+            <input
+              id="exp-filter-end"
+              type="date"
+              value={endDate}
+              onChange={(e) => {
+                setPreset('custom');
+                setEndDate(e.target.value);
+              }}
+              className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
+            />
+          </div>
         </div>
       </div>
 

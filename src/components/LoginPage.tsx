@@ -1,20 +1,17 @@
 import { useState, type FormEvent } from 'react';
 import { getFirebaseErrorMessage } from '../firebase/config';
-import { INITIAL_ADMIN_SEED } from '../firebase/seedConfig';
 import { loginWithEmail } from '../services/firestore';
 import type { AppUser, BrandSettings } from '../types/index';
 import { BrandLogo } from './BrandLogo';
 
 interface LoginPageProps {
   brand: BrandSettings;
-  showFirstLoginBox: boolean;
   externalError?: string;
   onSuccess: (user: AppUser) => void;
 }
 
 export function LoginPage({
   brand,
-  showFirstLoginBox,
   externalError,
   onSuccess,
 }: LoginPageProps) {
@@ -25,12 +22,6 @@ export function LoginPage({
   const [error, setError] = useState('');
 
   const activeError = error || externalError || '';
-
-  const handleAutofillSeed = () => {
-    setEmail(INITIAL_ADMIN_SEED.email);
-    setPassword(INITIAL_ADMIN_SEED.password);
-    setError('');
-  };
 
   const handleLoginSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -68,30 +59,6 @@ export function LoginPage({
             <p className="mt-1 text-sm font-medium text-neutral-700">{brand.tagline}</p>
           )}
         </div>
-
-        {showFirstLoginBox && (
-          <div className="mb-5 rounded-lg border-[0.4px] border-[#222222]/40 bg-[#FEF9C3] p-4 space-y-2.5 shadow-[0_1px_4px_rgba(34,34,34,0.06)]">
-            <div className="text-sm font-extrabold text-[#222222]">Login Pertama Kali</div>
-            <p className="text-xs font-medium text-[#222222]">
-              Gunakan akun admin awal di bawah ini
-            </p>
-            <div className="rounded border-[0.4px] border-[#222222]/40 bg-white px-3 py-2 text-xs font-mono-num text-[#222222] space-y-1">
-              <div>
-                <span className="font-bold">Email:</span> {INITIAL_ADMIN_SEED.email}
-              </div>
-              <div>
-                <span className="font-bold">Password:</span> {INITIAL_ADMIN_SEED.password}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleAutofillSeed}
-              className="w-full min-h-[40px] rounded-lg border-[0.4px] border-[#222222] bg-[#FFEB2B] px-3 py-1.5 text-xs font-extrabold text-[#222222] hover:bg-[#FFB81C]"
-            >
-              Isi Otomatis
-            </button>
-          </div>
-        )}
 
         {activeError && (
           <div

@@ -106,6 +106,24 @@ export function formatDateTimeWIB(ts: unknown): string {
   return `${formatDateWIB(d)}, ${formatTimeWIB(d)}`;
 }
 
+export function formatLiveClockWIB(date: Date = new Date()): {
+  tanggal: string;
+  waktu: string;
+} {
+  const parts = getWIBParts(date);
+  const tanggal = new Intl.DateTimeFormat('id-ID', {
+    timeZone: WIB_TIMEZONE,
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(date);
+  return {
+    tanggal,
+    waktu: `${parts.hour}:${parts.minute}:${parts.second} WIB`,
+  };
+}
+
 export function getWIBDateKey(date: Date = new Date()): string {
   const p = getWIBParts(date);
   return `${p.year}${p.month}${p.day}`;
@@ -189,6 +207,28 @@ export function isTimestampInWIBDateRange(
   if (startIso && iso < startIso) return false;
   if (endIso && iso > endIso) return false;
   return true;
+}
+
+export type DatePreset = 'today' | '7days' | 'month' | 'custom';
+
+export function getWIBDatePresetRange(
+  preset: Exclude<DatePreset, 'custom'>,
+  referenceDate: Date = new Date()
+): { startDate: string; endDate: string } {
+  const today = getWIBISODate(referenceDate);
+  if (preset === 'today') {
+    return { startDate: today, endDate: today };
+  }
+  if (preset === '7days') {
+    return {
+      startDate: getLastNDaysWIB(7, referenceDate)[0]?.isoDate ?? today,
+      endDate: today,
+    };
+  }
+  return {
+    startDate: getWIBMonthStartISO(referenceDate),
+    endDate: today,
+  };
 }
 
 export function formatTransactionNumber(

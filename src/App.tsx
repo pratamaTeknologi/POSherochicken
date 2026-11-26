@@ -22,7 +22,6 @@ import type {
   Branch,
   BrandSettings,
   Expense,
-  InitSettings,
   MenuItem,
   StockItem,
   Transaction,
@@ -37,6 +36,7 @@ import { BranchManagement } from './components/admin/BranchManagement';
 import { BrandSettingsPage } from './components/admin/BrandSettingsPage';
 import { EmployeeManagement } from './components/admin/EmployeeManagement';
 import { ExpenseManagement } from './components/admin/ExpenseManagement';
+import { HelpPage } from './components/admin/HelpPage';
 import { MenuManagement } from './components/admin/MenuManagement';
 import { ProfitLossReport } from './components/admin/ProfitLossReport';
 import { SalesReport } from './components/admin/SalesReport';
@@ -83,10 +83,6 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
 
 function HeroChickenApp() {
   const [initializing, setInitializing] = useState(true);
-  const [initSettings, setInitSettings] = useState<InitSettings>({
-    adminSeeded: true,
-    firstLoginDone: true,
-  });
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
   const [authError, setAuthError] = useState('');
   const [dataError, setDataError] = useState('');
@@ -119,10 +115,9 @@ function HeroChickenApp() {
 
     const boot = async () => {
       // Ensure initial admin seed runs once before login listener activates
-      const init = await ensureSeedAdmin();
+      await ensureSeedAdmin();
       if (!active) return;
       seedingLockRef.current = false;
-      setInitSettings(init);
 
       unsubscribeAuth = onAuthStateChanged(auth, async (fbUser) => {
         if (!active || seedingLockRef.current || isAuthFlowInProgress()) return;
@@ -231,17 +226,9 @@ function HeroChickenApp() {
     return (
       <LoginPage
         brand={brand}
-        showFirstLoginBox={!initSettings.firstLoginDone}
         externalError={authError}
         onSuccess={(user) => {
           setAuthError('');
-          if (user.role === 'admin') {
-            setInitSettings((prev) => ({
-              ...prev,
-              adminSeeded: true,
-              firstLoginDone: true,
-            }));
-          }
           setCurrentUser(user);
         }}
       />
@@ -276,10 +263,7 @@ function HeroChickenApp() {
         {adminTab === 'dashboard' && (
           <AdminDashboard
             currentUser={currentUser}
-            brand={brand}
             branches={branches}
-            menus={menus}
-            users={users}
             transactions={transactions}
             expenses={expenses}
             stocks={stocks}
@@ -328,6 +312,15 @@ function HeroChickenApp() {
                 prev ? { ...prev, isInitialPassword: false } : prev
               )
             }
+          />
+        )}
+        {adminTab === 'help' && (
+          <HelpPage
+            brand={brand}
+            branches={branches}
+            menus={menus}
+            users={users}
+            onNavigate={setAdminTab}
           />
         )}
       </AdminLayout>

@@ -8,13 +8,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { CheckCircle2, Circle, ArrowRight } from 'lucide-react';
 import type {
   AppUser,
   Branch,
-  BrandSettings,
   Expense,
-  MenuItem,
   StockItem,
   Transaction,
 } from '../../types/index';
@@ -24,10 +21,7 @@ import type { AdminTab } from './AdminLayout';
 
 interface AdminDashboardProps {
   currentUser: AppUser;
-  brand: BrandSettings;
   branches: Branch[];
-  menus: MenuItem[];
-  users: AppUser[];
   transactions: Transaction[];
   expenses: Expense[];
   stocks: StockItem[];
@@ -38,36 +32,13 @@ const CHART_COLORS = ['#FFEB2B', '#DD3010', '#222222', '#FFB81C'];
 
 export function AdminDashboard({
   currentUser,
-  brand,
   branches,
-  menus,
-  users,
   transactions,
   expenses,
   stocks,
   onNavigate,
 }: AdminDashboardProps) {
   const stats = computeDashboardStats(transactions, branches, stocks, new Date(), expenses);
-
-  const stepBrandDone = Boolean(
-    brand.tagline || brand.alamatPusat || brand.kontak || brand.footerStruk
-  );
-  const stepBranchDone = branches.length > 0;
-  const stepMenuDone = menus.length > 0;
-  const stepCashierDone = users.some((u) => u.role === 'kasir');
-  const allStepsDone = stepBrandDone && stepBranchDone && stepMenuDone && stepCashierDone;
-
-  const setupSteps: Array<{
-    num: number;
-    label: string;
-    done: boolean;
-    tab: AdminTab;
-  }> = [
-    { num: 1, label: 'Isi Pengaturan Brand', done: stepBrandDone, tab: 'brand' },
-    { num: 2, label: 'Tambah Cabang', done: stepBranchDone, tab: 'branches' },
-    { num: 3, label: 'Tambah Menu', done: stepMenuDone, tab: 'menus' },
-    { num: 4, label: 'Tambah Karyawan/Kasir', done: stepCashierDone, tab: 'employees' },
-  ];
 
   const completedTransactions = transactions.filter((t) => t.status === 'selesai');
   const chartBranches = branches.slice(0, 4);
@@ -89,50 +60,6 @@ export function AdminDashboard({
           >
             Ganti Password
           </button>
-        </section>
-      )}
-
-      {/* 4-Step Setup Guide (Auto-hides once all 4 steps are done) */}
-      {!allStepsDone && (
-        <section
-          aria-label="Panduan Mulai Cepat"
-          className="rounded-lg border-[0.4px] border-[#222222]/40 bg-[#FFEB2B] p-5 shadow-[0_2px_8px_rgba(34,34,34,0.08)]"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
-            <div>
-              <h2 className="text-lg font-extrabold text-[#222222]">
-                Panduan Awal Operasional
-              </h2>
-              <p className="text-sm font-medium text-[#222222]">
-                Lengkapi 4 langkah berikut agar cabang siap berjualan. Kotak ini hilang otomatis setelah selesai.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {setupSteps.map((step) => (
-              <button
-                key={step.num}
-                type="button"
-                onClick={() => onNavigate(step.tab)}
-                className={`min-h-[56px] rounded-lg border-[0.4px] border-[#222222]/40 p-3 text-left flex items-center justify-between gap-2 shadow-[0_1px_3px_rgba(34,34,34,0.06)] ${
-                  step.done ? 'bg-white text-[#222222]' : 'bg-[#FFFDF5] hover:bg-white text-[#222222]'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  {step.done ? (
-                    <CheckCircle2 className="h-5 w-5 text-[#16A34A] shrink-0" />
-                  ) : (
-                    <Circle className="h-5 w-5 text-[#222222] shrink-0" />
-                  )}
-                  <span className={`text-sm font-bold ${step.done ? 'line-through text-neutral-500' : ''}`}>
-                    {step.num}. {step.label}
-                  </span>
-                </div>
-                <ArrowRight className="h-4 w-4 shrink-0" />
-              </button>
-            ))}
-          </div>
         </section>
       )}
 
