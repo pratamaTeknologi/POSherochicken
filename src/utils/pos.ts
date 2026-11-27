@@ -9,11 +9,13 @@ import type {
 import {
   formatDateTimeWIB,
   formatDateWIB,
-  getLastNDaysWIB,
+  getWIBDashboardPresetRange,
   getWIBDaysInRange,
   getWIBISODate,
+  getWIBMonthsInRange,
   isTimestampInWIBDateRange,
   toDate,
+  wibIsoDateToDate,
 } from './format';
 
 export function buildCartKey(menuId: string, levelPedas: string, catatan: string): string {
@@ -141,21 +143,23 @@ export function calculateCashChange(
 }
 
 export interface DashboardStats {
-  todayRevenue: number;
-  todayExpense: number;
-  todayProfit: number;
-  todayCount: number;
+  periodRevenue: number;
+  periodExpense: number;
+  periodProfit: number;
+  periodCount: number;
   activeBranchCount: number;
   lowStockCount: number;
+  chartGranularity: 'day' | 'week' | 'month';
   chartData: Array<Record<string, string | number>>;
-  topMenus: Array<{ nama: string; qty: number; revenue: number }>;
+  topMenus: Array<{ rank: number; nama: string; qty: number; revenue: number }>;
   branchComparison: Array<{
     branchId: string;
     branchNama: string;
     branchKode: string;
-    todayRevenue: number;
-    sevenDayRevenue: number;
-    todayCount: number;
+    periodCount: number;
+    periodRevenue: number;
+    periodExpense: number;
+    periodProfit: number;
   }>;
 }
 
@@ -164,98 +168,164 @@ export function computeDashboardStats(
   branches: Branch[],
   stocks: StockItem[],
   referenceDate: Date = new Date(),
-  expenses: Expense[] = []
+  expenses: Expense[] = [],
+  startIso?: string,
+  endIso?: string
 ): DashboardStats {
-  const todayIso = getWIBISODate(referenceDate);
-  const days = getLastNDaysWIB(7, referenceDate);
-  const dayKeySet = new Set(days.map((d) => d.isoDate));
+  const defaultWeek = getWIBDashboardPresetRange('week', referenceDate);
+  const resolvedStart = startIso || defaultWeek.startDate;
+  const resolvedEnd = endIso || defaultWeek.endDate;
+  const validRange = resolvedStart <= resolvedEnd;
 
   const validTx = transactions.filter((t) => t.status === 'selesai');
   const activeExpenses = expenses.filter((e) => e.status === 'aktif');
 
-  let todayRevenue = 0;
-  let todayExpense = 0;
-  let todayCount = 0;
+  let periodRevenue = 0;
+  let periodExpense = 0;
+  let periodCount = 0;
 
-  for (const exp of activeExpenses) {
-    const dt = toDate(exp.tanggal);
-    if (!dt) continue;
-    if (getWIBISODate(dt) === todayIso) {
-      todayExpense += exp.nominal;
-    }
-  }
-
-  const branchTodayRev = new Map<string, number>();
-  const branchTodayCnt = new Map<string, number>();
-  const branch7DayRev = new Map<string, number>();
+  const branchRev = new Map<string, number>();
+  const branchExp = new Map<string, number>();
+  const branchCnt = new Map<string, number>();
   const menuStats = new Map<string, { nama: string; qty: number; revenue: number }>();
 
-  // Initialize chart buckets
+  for (const exp of activeExpenses) {
+    if (!validRange || !isTimestampInWIBDateRange(exp.tanggal, resolvedStart, resolvedEnd)) {
+      continue;
+    }
+    periodExpense += exp.nominal;
+    branchExp.set(exp.branchId, (branchExp.get(exp.branchId) ?? 0) + exp.nominal);
+  }
+
+  // Decide chart granularity based on range span
+  const startDt = wibIsoDateToDate(resolvedStart);
+  const endDt = wibIsoDateToDate(resolvedEnd);
+  const spanDays = validRange
+    ? Math.floor((endDt.getTime() - startDt.getTime()) / 86_400_000) + 1
+    : 0;
+
+  let chartGranularity: 'day' | 'week' | 'month' = 'day';
+  const chartOrder: string[] = [];
   const chartMap = new Map<string, Record<string, string | number>>();
-  for (const d of days) {
-    const row: Record<string, string | number> = {
-      isoDate: d.isoDate,
-      label: d.label,
-    };
+
+  const makeEmptyRow = (key: string, label: string): Record<string, string | number> => {
+    const row: Record<string, string | number> = { key, label };
     for (const b of branches) {
       row[b.id] = 0;
     }
-    chartMap.set(d.isoDate, row);
+    return row;
+  };
+
+  if (validRange) {
+    if (spanDays <= 31) {
+      chartGranularity = 'day';
+      const days = getWIBDaysInRange(resolvedStart, resolvedEnd, 31);
+      for (const d of days) {
+        chartOrder.push(d.isoDate);
+        chartMap.set(d.isoDate, makeEmptyRow(d.isoDate, d.label));
+      }
+    } else if (spanDays <= 95) {
+      chartGranularity = 'week';
+      const days = getWIBDaysInRange(resolvedStart, resolvedEnd, 95);
+      for (let i = 0; i < days.length; i += 7) {
+        const chunk = days.slice(i, i + 7);
+        const first = chunk[0];
+        const last = chunk[chunk.length - 1];
+        const key = `${first.isoDate}..${last.isoDate}`;
+        const label = first.isoDate === last.isoDate ? first.label : `${first.label}–${last.label}`;
+        chartOrder.push(key);
+        chartMap.set(key, makeEmptyRow(key, label));
+      }
+    } else {
+      chartGranularity = 'month';
+      const months = getWIBMonthsInRange(resolvedStart, resolvedEnd, 36);
+      for (const m of months) {
+        chartOrder.push(m.monthKey);
+        chartMap.set(m.monthKey, makeEmptyRow(m.monthKey, m.label));
+      }
+    }
   }
 
+  // Helper to resolve weekly bucket key
+  const findWeekBucketKey = (iso: string): string | undefined => {
+    for (const key of chartOrder) {
+      const [s, e] = key.split('..');
+      if (iso >= s && iso <= e) return key;
+    }
+    return undefined;
+  };
+
   for (const tx of validTx) {
+    if (!validRange || !isTimestampInWIBDateRange(tx.createdAt, resolvedStart, resolvedEnd)) {
+      continue;
+    }
     const dt = toDate(tx.createdAt);
     if (!dt) continue;
     const iso = getWIBISODate(dt);
 
-    if (iso === todayIso) {
-      todayRevenue += tx.total;
-      todayCount += 1;
-      branchTodayRev.set(tx.branchId, (branchTodayRev.get(tx.branchId) ?? 0) + tx.total);
-      branchTodayCnt.set(tx.branchId, (branchTodayCnt.get(tx.branchId) ?? 0) + 1);
+    periodRevenue += tx.total;
+    periodCount += 1;
+    branchRev.set(tx.branchId, (branchRev.get(tx.branchId) ?? 0) + tx.total);
+    branchCnt.set(tx.branchId, (branchCnt.get(tx.branchId) ?? 0) + 1);
+
+    let bucketKey: string | undefined;
+    if (chartGranularity === 'day') {
+      bucketKey = iso;
+    } else if (chartGranularity === 'week') {
+      bucketKey = findWeekBucketKey(iso);
+    } else {
+      bucketKey = iso.slice(0, 7);
     }
 
-    if (dayKeySet.has(iso)) {
-      branch7DayRev.set(tx.branchId, (branch7DayRev.get(tx.branchId) ?? 0) + tx.total);
-      const bucket = chartMap.get(iso);
+    if (bucketKey) {
+      const bucket = chartMap.get(bucketKey);
       if (bucket) {
         const prev = typeof bucket[tx.branchId] === 'number' ? (bucket[tx.branchId] as number) : 0;
         bucket[tx.branchId] = prev + tx.total;
       }
+    }
 
-      for (const item of tx.items) {
-        const key = item.menuId || item.nama;
-        const curr = menuStats.get(key) ?? { nama: item.nama, qty: 0, revenue: 0 };
-        curr.qty += item.qty;
-        curr.revenue += item.subtotal;
-        menuStats.set(key, curr);
-      }
+    for (const item of tx.items) {
+      const key = item.menuId || item.nama;
+      const curr = menuStats.get(key) ?? { nama: item.nama, qty: 0, revenue: 0 };
+      curr.qty += item.qty;
+      curr.revenue += item.subtotal;
+      menuStats.set(key, curr);
     }
   }
 
   const topMenus = Array.from(menuStats.values())
-    .sort((a, b) => b.qty - a.qty || b.revenue - a.revenue)
-    .slice(0, 5);
+    .sort((a, b) => b.qty - a.qty || b.revenue - a.revenue || a.nama.localeCompare(b.nama))
+    .map((item, idx) => ({
+      rank: idx + 1,
+      ...item,
+    }));
 
   const branchComparison = branches
-    .map((b) => ({
-      branchId: b.id,
-      branchNama: b.nama,
-      branchKode: b.kode,
-      todayRevenue: branchTodayRev.get(b.id) ?? 0,
-      sevenDayRevenue: branch7DayRev.get(b.id) ?? 0,
-      todayCount: branchTodayCnt.get(b.id) ?? 0,
-    }))
-    .sort((a, b) => b.todayRevenue - a.todayRevenue || b.sevenDayRevenue - a.sevenDayRevenue);
+    .map((b) => {
+      const rev = branchRev.get(b.id) ?? 0;
+      const exp = branchExp.get(b.id) ?? 0;
+      return {
+        branchId: b.id,
+        branchNama: b.nama,
+        branchKode: b.kode,
+        periodCount: branchCnt.get(b.id) ?? 0,
+        periodRevenue: rev,
+        periodExpense: exp,
+        periodProfit: rev - exp,
+      };
+    })
+    .sort((a, b) => b.periodRevenue - a.periodRevenue || b.periodCount - a.periodCount);
 
   return {
-    todayRevenue,
-    todayExpense,
-    todayProfit: todayRevenue - todayExpense,
-    todayCount,
+    periodRevenue,
+    periodExpense,
+    periodProfit: periodRevenue - periodExpense,
+    periodCount,
     activeBranchCount: branches.filter((b) => b.status === 'aktif').length,
     lowStockCount: stocks.filter((s) => s.status === 'menipis' || s.status === 'habis').length,
-    chartData: days.map((d) => chartMap.get(d.isoDate)!),
+    chartGranularity,
+    chartData: chartOrder.map((k) => chartMap.get(k)!),
     topMenus,
     branchComparison,
   };

@@ -6,9 +6,11 @@ import {
   formatRupiah,
   formatTransactionNumber,
   getLastNDaysWIB,
+  getWIBDashboardPresetRange,
   getWIBDateKey,
   getWIBDatePresetRange,
   getWIBISODate,
+  getWIBMonthsInRange,
   isTimestampInWIBDateRange,
   parseRupiahInput,
   sanitizeBranchCode,
@@ -65,4 +67,29 @@ test('WIB date preset ranges compute today, 7days, and month accurately', () => 
     startDate: '2026-11-01',
     endDate: '2026-11-25',
   });
+});
+
+test('WIB dashboard presets compute day, week, month, year and monthly buckets', () => {
+  const ref = new Date('2026-11-24T18:05:09Z'); // 2026-11-25 WIB
+  assert.deepEqual(getWIBDashboardPresetRange('day', ref), {
+    startDate: '2026-11-25',
+    endDate: '2026-11-25',
+  });
+  assert.deepEqual(getWIBDashboardPresetRange('week', ref), {
+    startDate: '2026-11-19',
+    endDate: '2026-11-25',
+  });
+  assert.deepEqual(getWIBDashboardPresetRange('month', ref), {
+    startDate: '2026-11-01',
+    endDate: '2026-11-25',
+  });
+  assert.deepEqual(getWIBDashboardPresetRange('year', ref), {
+    startDate: '2026-01-01',
+    endDate: '2026-11-25',
+  });
+
+  const months = getWIBMonthsInRange('2026-01-01', '2026-11-25');
+  assert.equal(months.length, 11);
+  assert.equal(months[0].monthKey, '2026-01');
+  assert.equal(months[10].monthKey, '2026-11');
 });

@@ -148,18 +148,116 @@ test('Dashboard stats exclude cancelled transactions/expenses and aggregate per 
   ];
 
   const stats = computeDashboardStats(transactions, branches, stocks, refDate, expenses);
-  assert.equal(stats.todayRevenue, 30000);
-  assert.equal(stats.todayExpense, 12000);
-  assert.equal(stats.todayProfit, 18000);
-  assert.equal(stats.todayCount, 1);
+  assert.equal(stats.periodRevenue, 30000);
+  assert.equal(stats.periodExpense, 12000);
+  assert.equal(stats.periodProfit, 18000);
+  assert.equal(stats.periodCount, 1);
   assert.equal(stats.activeBranchCount, 1);
   assert.equal(stats.lowStockCount, 2);
+  assert.equal(stats.chartGranularity, 'day');
+  assert.equal(stats.chartData.length, 7);
+  assert.equal(stats.topMenus[0].rank, 1);
   assert.equal(stats.topMenus[0].qty, 2);
 
   const csv = exportTransactionsToCsv(transactions, branches);
   assert.match(csv, /HC-PST-20261125-0001/);
   assert.match(csv, /Cabang Pusat/);
   assert.match(csv, /Salah input/);
+});
+
+test('Dashboard filters support 7-day default, custom range, and yearly monthly chart bucketing with ranked topMenus', () => {
+  const refDate = new Date('2026-11-27T05:00:00Z'); // 12:00 WIB on 2026-11-27
+  const branches: Branch[] = [
+    { id: 'b1', nama: 'Cabang Pusat', kode: 'PST', alamat: 'Jl. Merdeka 1', status: 'aktif' },
+  ];
+  const transactions: Transaction[] = [
+    // Today (2026-11-27) -> included in 7 days, month, year
+    {
+      id: 't-today',
+      nomorTransaksi: 'HC-PST-20261127-0001',
+      branchId: 'b1',
+      kasirId: 'k1',
+      kasirNama: 'Budi',
+      items: [
+        { menuId: 'm1', nama: 'Menu A', harga: 15000, qty: 3, levelPedas: '', catatan: '', subtotal: 45000 },
+      ],
+      total: 45000,
+      metodeBayar: 'Cash',
+      uangDiterima: 50000,
+      kembalian: 5000,
+      status: 'selesai',
+      createdAt: new Date('2026-11-27T05:00:00Z'),
+    },
+    // 20 days ago (2026-11-07) -> outside 7 days, inside month/year/custom 30-day
+    {
+      id: 't-20d',
+      nomorTransaksi: 'HC-PST-20261107-0001',
+      branchId: 'b1',
+      kasirId: 'k1',
+      kasirNama: 'Budi',
+      items: [
+        { menuId: 'm1', nama: 'Menu A', harga: 15000, qty: 10, levelPedas: '', catatan: '', subtotal: 150000 },
+        { menuId: 'm2', nama: 'Menu B', harga: 12000, qty: 8, levelPedas: '', catatan: '', subtotal: 96000 },
+        { menuId: 'm3', nama: 'Menu C', harga: 10000, qty: 6, levelPedas: '', catatan: '', subtotal: 60000 },
+        { menuId: 'm4', nama: 'Menu D', harga: 10000, qty: 5, levelPedas: '', catatan: '', subtotal: 50000 },
+        { menuId: 'm5', nama: 'Menu E', harga: 8000, qty: 4, levelPedas: '', catatan: '', subtotal: 32000 },
+        { menuId: 'm6', nama: 'Menu F', harga: 5000, qty: 2, levelPedas: '', catatan: '', subtotal: 10000 },
+      ],
+      total: 398000,
+      metodeBayar: 'Cash',
+      uangDiterima: 400000,
+      kembalian: 2000,
+      status: 'selesai',
+      createdAt: new Date('2026-11-07T05:00:00Z'),
+    },
+    // Earlier in year (2026-03-10) -> included in year
+    {
+      id: 't-mar',
+      nomorTransaksi: 'HC-PST-20260310-0001',
+      branchId: 'b1',
+      kasirId: 'k1',
+      kasirNama: 'Budi',
+      items: [
+        { menuId: 'm7', nama: 'Menu Maret', harga: 20000, qty: 20, levelPedas: '', catatan: '', subtotal: 400000 },
+      ],
+      total: 400000,
+      metodeBayar: 'Cash',
+      uangDiterima: 400000,
+      kembalian: 0,
+      status: 'selesai',
+      createdAt: new Date('2026-03-10T05:00:00Z'),
+    },
+  ];
+
+  // Default: 7 days (2026-11-21..2026-11-27)
+  const defaultWeek = computeDashboardStats(transactions, branches, [], refDate, []);
+  assert.equal(defaultWeek.periodRevenue, 45000);
+  assert.equal(defaultWeek.periodCount, 1);
+  assert.equal(defaultWeek.topMenus.length, 1);
+
+  // Month range: 2026-11-01..2026-11-27
+  const monthStats = computeDashboardStats(transactions, branches, [], refDate, [], '2026-11-01', '2026-11-27');
+  assert.equal(monthStats.periodRevenue, 443000);
+  assert.equal(monthStats.topMenus.length, 6);
+  assert.deepEqual(
+    monthStats.topMenus.map((m) => ({ rank: m.rank, nama: m.nama, qty: m.qty })),
+    [
+      { rank: 1, nama: 'Menu A', qty: 13 },
+      { rank: 2, nama: 'Menu B', qty: 8 },
+      { rank: 3, nama: 'Menu C', qty: 6 },
+      { rank: 4, nama: 'Menu D', qty: 5 },
+      { rank: 5, nama: 'Menu E', qty: 4 },
+      { rank: 6, nama: 'Menu F', qty: 2 },
+    ]
+  );
+
+  // Year range: 2026-01-01..2026-11-27 switches chart to monthly buckets
+  const yearStats = computeDashboardStats(transactions, branches, [], refDate, [], '2026-01-01', '2026-11-27');
+  assert.equal(yearStats.chartGranularity, 'month');
+  assert.equal(yearStats.chartData.length, 11);
+  assert.equal(yearStats.periodRevenue, 843000);
+  assert.equal(yearStats.topMenus[0].nama, 'Menu Maret');
+  assert.equal(yearStats.topMenus[0].rank, 1);
 });
 
 test('Profit/loss stats compute branch comparison, categories, daily series, and CSV exports', () => {

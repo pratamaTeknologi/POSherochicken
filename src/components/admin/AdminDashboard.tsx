@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -15,7 +16,13 @@ import type {
   StockItem,
   Transaction,
 } from '../../types/index';
-import { formatRupiah } from '../../utils/format';
+import {
+  formatDateWIB,
+  formatRupiah,
+  getWIBDashboardPresetRange,
+  wibIsoDateToDate,
+  type DashboardFilterPreset,
+} from '../../utils/format';
 import { computeDashboardStats } from '../../utils/pos';
 import type { AdminTab } from './AdminLayout';
 
@@ -30,6 +37,14 @@ interface AdminDashboardProps {
 
 const CHART_COLORS = ['#FFEB2B', '#DD3010', '#222222', '#FFB81C'];
 
+const PRESET_OPTIONS: Array<{ id: DashboardFilterPreset; label: string }> = [
+  { id: 'day', label: 'Per Hari' },
+  { id: 'week', label: 'Minggu' },
+  { id: 'month', label: 'Bulan' },
+  { id: 'year', label: 'Tahun' },
+  { id: 'custom', label: 'Range Tanggal' },
+];
+
 export function AdminDashboard({
   currentUser,
   branches,
@@ -38,7 +53,47 @@ export function AdminDashboard({
   stocks,
   onNavigate,
 }: AdminDashboardProps) {
-  const stats = computeDashboardStats(transactions, branches, stocks, new Date(), expenses);
+  const initialWeek = getWIBDashboardPresetRange('week');
+  const [preset, setPreset] = useState<DashboardFilterPreset>('week');
+  const [startDate, setStartDate] = useState<string>(initialWeek.startDate);
+  const [endDate, setEndDate] = useState<string>(initialWeek.endDate);
+
+  const handleSelectPreset = (next: DashboardFilterPreset) => {
+    setPreset(next);
+    if (next !== 'custom') {
+      const range = getWIBDashboardPresetRange(next);
+      setStartDate(range.startDate);
+      setEndDate(range.endDate);
+    }
+  };
+
+  const stats = useMemo(
+    () =>
+      computeDashboardStats(
+        transactions,
+        branches,
+        stocks,
+        new Date(),
+        expenses,
+        startDate,
+        endDate
+      ),
+    [transactions, branches, stocks, expenses, startDate, endDate]
+  );
+
+  const periodLabel = useMemo(() => {
+    if (preset === 'day') return 'Hari Ini';
+    if (preset === 'week') return '7 Hari Terakhir';
+    if (preset === 'month') return 'Bulan Ini';
+    if (preset === 'year') return 'Tahun Ini';
+    if (startDate && endDate && startDate === endDate) {
+      return formatDateWIB(wibIsoDateToDate(startDate));
+    }
+    if (startDate && endDate) {
+      return `${formatDateWIB(wibIsoDateToDate(startDate))} - ${formatDateWIB(wibIsoDateToDate(endDate))}`;
+    }
+    return 'Rentang Dipilih';
+  }, [preset, startDate, endDate]);
 
   const completedTransactions = transactions.filter((t) => t.status === 'selesai');
   const chartBranches = branches.slice(0, 4);
@@ -63,37 +118,99 @@ export function AdminDashboard({
         </section>
       )}
 
+      {/* Dashboard Date Filter */}
+      <section
+        aria-label="Filter Periode Dashboard"
+        className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-4 space-y-3 shadow-[0_2px_8px_rgba(34,34,34,0.08)]"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3">
+          <div className="space-y-1.5">
+            <div className="text-xs font-bold text-neutral-600">Periode Data Dashboard</div>
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Pilih Periode Dashboard">
+              {PRESET_OPTIONS.map((btn) => (
+                <button
+                  key={btn.id}
+                  type="button"
+                  onClick={() => handleSelectPreset(btn.id)}
+                  className={`min-h-[40px] rounded-lg border-[0.4px] border-[#222222] px-3.5 py-1.5 text-sm font-extrabold whitespace-nowrap ${
+                    preset === btn.id
+                      ? 'bg-[#FFEB2B] text-[#222222]'
+                      : 'bg-white text-[#222222] hover:bg-[#FFFDF5]'
+                  }`}
+                >
+                  {btn.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:w-auto">
+            <div>
+              <label htmlFor="dash-start" className="block text-xs font-bold text-neutral-600 mb-1">
+                Dari Tanggal (WIB)
+              </label>
+              <input
+                id="dash-start"
+                type="date"
+                value={startDate}
+                onChange={(e) => {
+                  setStartDate(e.target.value);
+                  setPreset('custom');
+                }}
+                className="w-full min-h-[40px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-1.5 text-sm font-mono-num font-bold"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="dash-end" className="block text-xs font-bold text-neutral-600 mb-1">
+                Sampai Tanggal (WIB)
+              </label>
+              <input
+                id="dash-end"
+                type="date"
+                value={endDate}
+                onChange={(e) => {
+                  setEndDate(e.target.value);
+                  setPreset('custom');
+                }}
+                className="w-full min-h-[40px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-1.5 text-sm font-mono-num font-bold"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* KPI Cards */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" aria-label="Ringkasan Hari Ini">
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" aria-label="Ringkasan Periode">
         <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-5 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
-          <div className="text-sm font-bold text-neutral-600">Omzet Hari Ini (Semua Cabang)</div>
+          <div className="text-sm font-bold text-neutral-600">Omzet ({periodLabel})</div>
           <div className="mt-2 text-2xl font-extrabold font-mono-num text-[#222222]">
-            {formatRupiah(stats.todayRevenue)}
+            {formatRupiah(stats.periodRevenue)}
           </div>
         </div>
 
         <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-5 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
-          <div className="text-sm font-bold text-neutral-600">Pengeluaran Hari Ini</div>
+          <div className="text-sm font-bold text-neutral-600">Pengeluaran ({periodLabel})</div>
           <div className="mt-2 text-2xl font-extrabold font-mono-num text-[#DD3010]">
-            {formatRupiah(stats.todayExpense)}
+            {formatRupiah(stats.periodExpense)}
           </div>
         </div>
 
         <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-5 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
-          <div className="text-sm font-bold text-neutral-600">Laba Hari Ini</div>
+          <div className="text-sm font-bold text-neutral-600">Laba ({periodLabel})</div>
           <div
             className={`mt-2 text-2xl font-extrabold font-mono-num ${
-              stats.todayProfit >= 0 ? 'text-[#16A34A]' : 'text-[#DD3010]'
+              stats.periodProfit >= 0 ? 'text-[#16A34A]' : 'text-[#DD3010]'
             }`}
           >
-            {formatRupiah(stats.todayProfit)}
+            {formatRupiah(stats.periodProfit)}
           </div>
         </div>
 
         <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-5 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
-          <div className="text-sm font-bold text-neutral-600">Transaksi Hari Ini</div>
+          <div className="text-sm font-bold text-neutral-600">Transaksi ({periodLabel})</div>
           <div className="mt-2 text-2xl font-extrabold font-mono-num text-[#222222]">
-            {stats.todayCount}
+            {stats.periodCount}
           </div>
         </div>
 
@@ -116,17 +233,20 @@ export function AdminDashboard({
         </div>
       </section>
 
-      {/* 7-Day Sales Chart per Branch */}
+      {/* Sales Chart per Branch */}
       <section className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-5 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
           <h2 className="text-lg font-extrabold text-[#222222]">
-            Penjualan 7 Hari Terakhir per Cabang
+            Penjualan per Cabang ({periodLabel})
           </h2>
-          {branches.length > 4 && (
-            <span className="text-xs font-semibold text-neutral-600">
-              Menampilkan 4 cabang teratas di grafik
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-neutral-600">
+            {stats.chartGranularity !== 'day' && (
+              <span>
+                {stats.chartGranularity === 'month' ? 'Agregasi per bulan' : 'Agregasi per minggu'}
+              </span>
+            )}
+            {branches.length > 4 && <span>Menampilkan 4 cabang teratas di grafik</span>}
+          </div>
         </div>
 
         {branches.length === 0 || completedTransactions.length === 0 ? (
@@ -135,7 +255,7 @@ export function AdminDashboard({
               Belum ada data penjualan untuk ditampilkan di grafik.
             </p>
             <p className="text-sm text-neutral-600 mt-1">
-              Grafik penjualan 7 hari terakhir akan muncul otomatis setelah kasir mencatat transaksi.
+              Grafik penjualan akan muncul otomatis setelah kasir mencatat transaksi.
             </p>
           </div>
         ) : (
@@ -192,18 +312,21 @@ export function AdminDashboard({
         {/* Top Menus */}
         <section className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-5 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
           <h2 className="text-lg font-extrabold text-[#222222] mb-4">
-            Menu Terlaris (7 Hari Terakhir)
+            Menu Terlaris ({periodLabel})
           </h2>
           {stats.topMenus.length === 0 ? (
             <div className="py-10 text-center border-[0.4px] border-dashed border-neutral-300 rounded-lg bg-[#FFFDF5]">
-              <p className="text-sm font-bold text-[#222222]">Belum ada transaksi penjualan.</p>
+              <p className="text-sm font-bold text-[#222222]">
+                Belum ada transaksi penjualan pada periode ini.
+              </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto max-h-[380px] overflow-y-auto">
               <table className="w-full text-sm text-left">
-                <thead>
+                <thead className="sticky top-0 bg-white">
                   <tr className="border-b-[0.4px] border-[#222222] text-neutral-600">
-                    <th className="py-2 pr-3 font-bold">Menu</th>
+                    <th className="py-2 pr-3 font-bold w-14">Rank</th>
+                    <th className="py-2 px-3 font-bold">Menu</th>
                     <th className="py-2 px-3 font-bold text-right">Terjual</th>
                     <th className="py-2 pl-3 font-bold text-right">Omzet</th>
                   </tr>
@@ -211,7 +334,20 @@ export function AdminDashboard({
                 <tbody className="divide-y-[0.4px] divide-neutral-200">
                   {stats.topMenus.map((item) => (
                     <tr key={item.nama}>
-                      <td className="py-2.5 pr-3 font-bold text-[#222222]">{item.nama}</td>
+                      <td className="py-2.5 pr-3">
+                        <span
+                          className={`inline-flex h-7 min-w-[28px] items-center justify-center rounded-md border-[0.4px] px-1.5 font-mono-num text-xs font-extrabold ${
+                            item.rank === 1
+                              ? 'border-[#222222] bg-[#FFEB2B] text-[#222222]'
+                              : item.rank <= 3
+                              ? 'border-[#222222]/60 bg-[#FFFDF5] text-[#222222]'
+                              : 'border-neutral-300 bg-white text-neutral-700'
+                          }`}
+                        >
+                          {item.rank}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 font-bold text-[#222222]">{item.nama}</td>
                       <td className="py-2.5 px-3 font-mono-num text-right font-semibold">
                         {item.qty}
                       </td>
@@ -229,7 +365,7 @@ export function AdminDashboard({
         {/* Branch Comparison */}
         <section className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-5 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
           <h2 className="text-lg font-extrabold text-[#222222] mb-4">
-            Perbandingan Antar Cabang
+            Perbandingan Antar Cabang ({periodLabel})
           </h2>
           {branches.length === 0 ? (
             <div className="py-10 text-center border-[0.4px] border-dashed border-neutral-300 rounded-lg bg-[#FFFDF5]">
@@ -250,23 +386,28 @@ export function AdminDashboard({
                 <thead>
                   <tr className="border-b-[0.4px] border-[#222222] text-neutral-600">
                     <th className="py-2 pr-3 font-bold">Cabang</th>
-                    <th className="py-2 px-3 font-bold text-right">Trx Hari Ini</th>
-                    <th className="py-2 px-3 font-bold text-right">Omzet Hari Ini</th>
-                    <th className="py-2 pl-3 font-bold text-right">Omzet 7 Hari</th>
+                    <th className="py-2 px-3 font-bold text-right">Trx</th>
+                    <th className="py-2 px-3 font-bold text-right">Omzet</th>
+                    <th className="py-2 pl-3 font-bold text-right">Laba</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y-[0.4px] divide-neutral-200">
                   {stats.branchComparison.map((b) => (
                     <tr key={b.branchId}>
                       <td className="py-2.5 pr-3 font-bold text-[#222222]">
-                        {b.branchNama} <span className="text-xs text-neutral-500">({b.branchKode})</span>
+                        {b.branchNama}{' '}
+                        <span className="text-xs text-neutral-500">({b.branchKode})</span>
                       </td>
-                      <td className="py-2.5 px-3 font-mono-num text-right">{b.todayCount}</td>
+                      <td className="py-2.5 px-3 font-mono-num text-right">{b.periodCount}</td>
                       <td className="py-2.5 px-3 font-mono-num text-right font-bold">
-                        {formatRupiah(b.todayRevenue)}
+                        {formatRupiah(b.periodRevenue)}
                       </td>
-                      <td className="py-2.5 pl-3 font-mono-num text-right">
-                        {formatRupiah(b.sevenDayRevenue)}
+                      <td
+                        className={`py-2.5 pl-3 font-mono-num text-right font-bold ${
+                          b.periodProfit >= 0 ? 'text-[#16A34A]' : 'text-[#DD3010]'
+                        }`}
+                      >
+                        {formatRupiah(b.periodProfit)}
                       </td>
                     </tr>
                   ))}

@@ -162,6 +162,11 @@ export function getWIBMonthStartISO(referenceDate: Date = new Date()): string {
   return `${p.year}-${p.month}-01`;
 }
 
+export function getWIBYearStartISO(referenceDate: Date = new Date()): string {
+  const p = getWIBParts(referenceDate);
+  return `${p.year}-01-01`;
+}
+
 export function wibIsoDateToDate(isoDate: string): Date {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
   if (!match) {
@@ -192,6 +197,41 @@ export function getWIBDaysInRange(
       month: 'short',
     }).format(dt);
     result.push({ isoDate, label });
+  }
+  return result;
+}
+
+export function getWIBMonthsInRange(
+  startIso: string,
+  endIso: string,
+  maxMonths = 36
+): { monthKey: string; label: string }[] {
+  if (!startIso || !endIso || startIso > endIso) return [];
+  const startMatch = /^(\d{4})-(\d{2})/.exec(startIso.trim());
+  const endMatch = /^(\d{4})-(\d{2})/.exec(endIso.trim());
+  if (!startMatch || !endMatch) return [];
+
+  let year = Number(startMatch[1]);
+  let month = Number(startMatch[2]);
+  const endYear = Number(endMatch[1]);
+  const endMonth = Number(endMatch[2]);
+
+  const result: { monthKey: string; label: string }[] = [];
+  while ((year < endYear || (year === endYear && month <= endMonth)) && result.length < maxMonths) {
+    const monthKey = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
+    const dt = new Date(Date.UTC(year, month - 1, 15, 5, 0, 0));
+    const label = new Intl.DateTimeFormat('id-ID', {
+      timeZone: WIB_TIMEZONE,
+      month: 'short',
+      year: '2-digit',
+    }).format(dt);
+    result.push({ monthKey, label });
+
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
   }
   return result;
 }
@@ -227,6 +267,34 @@ export function getWIBDatePresetRange(
   }
   return {
     startDate: getWIBMonthStartISO(referenceDate),
+    endDate: today,
+  };
+}
+
+export type DashboardFilterPreset = 'day' | 'week' | 'month' | 'year' | 'custom';
+
+export function getWIBDashboardPresetRange(
+  preset: Exclude<DashboardFilterPreset, 'custom'>,
+  referenceDate: Date = new Date()
+): { startDate: string; endDate: string } {
+  const today = getWIBISODate(referenceDate);
+  if (preset === 'day') {
+    return { startDate: today, endDate: today };
+  }
+  if (preset === 'week') {
+    return {
+      startDate: getLastNDaysWIB(7, referenceDate)[0]?.isoDate ?? today,
+      endDate: today,
+    };
+  }
+  if (preset === 'month') {
+    return {
+      startDate: getWIBMonthStartISO(referenceDate),
+      endDate: today,
+    };
+  }
+  return {
+    startDate: getWIBYearStartISO(referenceDate),
     endDate: today,
   };
 }
