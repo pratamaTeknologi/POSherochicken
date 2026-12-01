@@ -1,12 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import { KeyRound, Pencil, Plus, X } from 'lucide-react';
+import { KeyRound, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { getFirebaseErrorMessage } from '../../firebase/config';
 import {
+  changeKasirPin,
   createEmployee,
+  deleteEmployee,
   sendEmployeePasswordReset,
   updateEmployee,
 } from '../../services/firestore';
 import type { AccountStatus, AppUser, Branch, UserRole } from '../../types/index';
+import { isValidKasirPin, KASIR_PIN_LENGTH, sanitizePinInput } from '../../utils/pinAuth';
 import { ConfirmModal } from '../ConfirmModal';
 import { ImageUploader } from '../ImageUploader';
 
@@ -27,6 +30,7 @@ export function EmployeeManagement({
   const [nama, setNama] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [pin, setPin] = useState('');
   const [role, setRole] = useState<UserRole>('kasir');
   const [branchId, setBranchId] = useState('');
   const [status, setStatus] = useState<AccountStatus>('aktif');
@@ -36,11 +40,19 @@ export function EmployeeManagement({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const [pinTarget, setPinTarget] = useState<AppUser | null>(null);
+  const [newPin, setNewPin] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [savingPin, setSavingPin] = useState(false);
+
   const [resetTarget, setResetTarget] = useState<AppUser | null>(null);
   const [resetting, setResetting] = useState(false);
 
   const [toggleTarget, setToggleTarget] = useState<AppUser | null>(null);
   const [toggling, setToggling] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<AppUser | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const branchMap = new Map(branches.map((b) => [b.id, b]));
 
@@ -49,6 +61,7 @@ export function EmployeeManagement({
     setNama('');
     setEmail('');
     setPassword('');
+    setPin('');
     setRole(branches.length > 0 ? 'kasir' : 'admin');
     setBranchId(branches[0]?.id || '');
     setStatus('aktif');
@@ -61,8 +74,9 @@ export function EmployeeManagement({
   const openEditModal = (emp: AppUser) => {
     setEditingUser(emp);
     setNama(emp.nama);
-    setEmail(emp.email);
+    setEmail(emp.email || '');
     setPassword('');
+    setPin('');
     setRole(emp.role);
     setBranchId(emp.branchId || branches[0]?.id || '');
     setStatus(emp.status);
@@ -70,6 +84,13 @@ export function EmployeeManagement({
     setError('');
     setNotice('');
     setModalOpen(true);
+  };
+
+  const openPinModal = (emp: AppUser) => {
+    setPinTarget(emp);
+    setNewPin('');
+    setPinError('');
+    setNotice('');
   };
 
   const handleSave = async (e: FormEvent) => {
@@ -82,13 +103,20 @@ export function EmployeeManagement({
     }
 
     if (!editingUser) {
-      if (!email.trim()) {
-        setError('Email wajib diisi.');
-        return;
-      }
-      if (password.length < 6) {
-        setError('Password minimal 6 karakter.');
-        return;
+      if (role === 'kasir') {
+        if (!isValidKasirPin(pin)) {
+          setError(`PIN kasir harus tepat ${KASIR_PIN_LENGTH} digit angka.`);
+          return;
+        }
+      } else {
+        if (!email.trim()) {
+          setError('Email wajib diisi untuk akun Admin.');
+          return;
+        }
+        if (password.length < 6) {
+          setError('Password minimal 6 karakter.');
+          return;
+        }
       }
     }
 
@@ -102,15 +130,40 @@ export function EmployeeManagement({
       if (editingUser) {
         await updateEmployee(editingUser, { nama, role, branchId, status, foto }, actor);
         setNotice(`Data akun ${nama.trim()} berhasil diperbarui.`);
+      } else if (role === 'kasir') {
+        await createEmployee({ nama, pin, role: 'kasir', branchId, foto }, actor);
+        setNotice(`Akun Kasir ${nama.trim()} berhasil dibuat dengan login PIN.`);
       } else {
-        await createEmployee({ nama, email, password, role, branchId, foto }, actor);
-        setNotice(`Akun ${role === 'admin' ? 'Admin' : 'Kasir'} ${nama.trim()} berhasil dibuat.`);
+        await createEmployee({ nama, email, password, role: 'admin', branchId: '', foto }, actor);
+        setNotice(`Akun Admin ${nama.trim()} berhasil dibuat.`);
       }
       setModalOpen(false);
     } catch (err) {
       setError(getFirebaseErrorMessage(err));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSavePin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!pinTarget) return;
+    setPinError('');
+
+    if (!isValidKasirPin(newPin)) {
+      setPinError(`PIN baru harus tepat ${KASIR_PIN_LENGTH} digit angka.`);
+      return;
+    }
+
+    setSavingPin(true);
+    try {
+      await changeKasirPin(pinTarget, newPin, actor);
+      setNotice(`PIN login kasir ${pinTarget.nama} berhasil diperbarui.`);
+      setPinTarget(null);
+    } catch (err) {
+      setPinError(getFirebaseErrorMessage(err));
+    } finally {
+      setSavingPin(false);
     }
   };
 
@@ -157,11 +210,27 @@ export function EmployeeManagement({
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setError('');
+    try {
+      await deleteEmployee(deleteTarget, actor);
+      setNotice(`Akun ${deleteTarget.nama} berhasil dihapus.`);
+      setDeleteTarget(null);
+    } catch (err) {
+      setError(getFirebaseErrorMessage(err));
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <p className="text-sm font-medium text-neutral-700">
-          Kelola akun Admin dan Kasir cabang. Akun berstatus nonaktif tidak bisa login.
+          Kelola akun Admin (Email & Password) dan Kasir cabang (PIN 6 digit). Akun nonaktif tidak bisa login.
         </p>
         <button
           type="button"
@@ -210,7 +279,7 @@ export function EmployeeManagement({
               <thead className="bg-[#222222] text-white">
                 <tr>
                   <th className="px-4 py-3 font-bold">Nama</th>
-                  <th className="px-4 py-3 font-bold">Email</th>
+                  <th className="px-4 py-3 font-bold">Akses Login</th>
                   <th className="px-4 py-3 font-bold">Role</th>
                   <th className="px-4 py-3 font-bold">Cabang</th>
                   <th className="px-4 py-3 font-bold">Status</th>
@@ -245,7 +314,15 @@ export function EmployeeManagement({
                           </span>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-neutral-700">{emp.email}</td>
+                      <td className="px-4 py-3 text-neutral-700">
+                        {emp.role === 'kasir' ? (
+                          <span className="inline-block rounded-lg border-[0.4px] border-[#222222]/40 bg-[#FFFDF5] px-2.5 py-0.5 text-xs font-extrabold text-[#222222]">
+                            PIN 6 Digit
+                          </span>
+                        ) : (
+                          emp.email || '-'
+                        )}
+                      </td>
                       <td className="px-4 py-3">
                         <span
                           className={`inline-block rounded-lg border-[0.4px] border-[#222222] px-2.5 py-0.5 text-xs font-extrabold ${
@@ -286,27 +363,52 @@ export function EmployeeManagement({
                             <Pencil className="h-3.5 w-3.5" />
                             <span>Edit</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setResetTarget(emp)}
-                            aria-label={`Reset password ${emp.nama}`}
-                            className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-1 text-xs font-bold hover:bg-[#FFB81C]"
-                          >
-                            <KeyRound className="h-3.5 w-3.5" />
-                            <span>Reset Password</span>
-                          </button>
-                          {!isSelf && (
+
+                          {emp.role === 'kasir' ? (
                             <button
                               type="button"
-                              onClick={() => setToggleTarget(emp)}
-                              className={`min-h-[36px] rounded-lg border-[0.4px] border-[#222222] px-3 py-1 text-xs font-extrabold ${
-                                emp.status === 'aktif'
-                                  ? 'bg-[#DD3010] text-white'
-                                  : 'bg-[#16A34A] text-white'
-                              }`}
+                              onClick={() => openPinModal(emp)}
+                              aria-label={`Ganti PIN ${emp.nama}`}
+                              className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-1 text-xs font-bold hover:bg-[#FFB81C]"
                             >
-                              {emp.status === 'aktif' ? 'Nonaktifkan' : 'Aktifkan'}
+                              <KeyRound className="h-3.5 w-3.5" />
+                              <span>Ganti PIN</span>
                             </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setResetTarget(emp)}
+                              aria-label={`Reset password ${emp.nama}`}
+                              className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-1 text-xs font-bold hover:bg-[#FFB81C]"
+                            >
+                              <KeyRound className="h-3.5 w-3.5" />
+                              <span>Reset Password</span>
+                            </button>
+                          )}
+
+                          {!isSelf && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setToggleTarget(emp)}
+                                className={`min-h-[36px] rounded-lg border-[0.4px] border-[#222222] px-3 py-1 text-xs font-extrabold ${
+                                  emp.status === 'aktif'
+                                    ? 'bg-[#DD3010] text-white'
+                                    : 'bg-[#16A34A] text-white'
+                                }`}
+                              >
+                                {emp.status === 'aktif' ? 'Nonaktifkan' : 'Aktifkan'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget(emp)}
+                                aria-label={`Hapus ${emp.nama}`}
+                                className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-1 text-xs font-extrabold text-[#DD3010] hover:bg-[#DD3010] hover:text-white"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Hapus</span>
+                              </button>
+                            </>
                           )}
                         </div>
                       </td>
@@ -382,26 +484,53 @@ export function EmployeeManagement({
                 <select
                   id="emp-role"
                   value={role}
-                  onChange={(e) => setRole(e.target.value as UserRole)}
-                  className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3.5 py-2 text-base font-bold"
+                  disabled={Boolean(editingUser)}
+                  onChange={(e) => {
+                    setError('');
+                    setRole(e.target.value as UserRole);
+                  }}
+                  className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3.5 py-2 text-base font-bold disabled:bg-neutral-100"
                 >
-                  <option value="kasir">Kasir</option>
-                  <option value="admin">Admin</option>
+                  <option value="kasir">Kasir (Login PIN)</option>
+                  <option value="admin">Admin (Login Email & Password)</option>
                 </select>
               </div>
 
-              {!editingUser && (
+              {!editingUser && role === 'kasir' && (
+                <div>
+                  <label htmlFor="emp-pin" className="block text-sm font-bold mb-1">
+                    PIN Kasir (6 Digit Angka)
+                  </label>
+                  <input
+                    id="emp-pin"
+                    type="password"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={KASIR_PIN_LENGTH}
+                    value={pin}
+                    onChange={(e) => setPin(sanitizePinInput(e.target.value))}
+                    placeholder="Contoh: 123456"
+                    required
+                    className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] px-3.5 py-2 text-base font-bold tracking-[0.25em]"
+                  />
+                  <p className="mt-1 text-xs text-neutral-600">
+                    Kasir login hanya menggunakan PIN ini tanpa email maupun password.
+                  </p>
+                </div>
+              )}
+
+              {!editingUser && role === 'admin' && (
                 <>
                   <div>
                     <label htmlFor="emp-email" className="block text-sm font-bold mb-1">
-                      Email Login
+                      Email Login Admin
                     </label>
                     <input
                       id="emp-email"
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="nama@email.com"
+                      placeholder="admin@email.com"
                       required
                       className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] px-3.5 py-2 text-base"
                     />
@@ -488,6 +617,83 @@ export function EmployeeManagement({
         </div>
       )}
 
+      {/* Ganti PIN Kasir Modal */}
+      {pinTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pin-modal-title"
+        >
+          <div className="w-full max-w-sm rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-6 shadow-md">
+            <div className="flex items-center justify-between border-b-[0.4px] border-[#222222] pb-3 mb-4">
+              <h2 id="pin-modal-title" className="text-lg font-extrabold text-[#222222]">
+                Ganti PIN Kasir
+              </h2>
+              <button
+                type="button"
+                onClick={() => setPinTarget(null)}
+                aria-label="Tutup"
+                className="rounded-lg border-[0.4px] border-[#222222] bg-white p-1.5"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <p className="text-sm text-neutral-700 mb-4">
+              Atur PIN 6 digit baru untuk kasir <span className="font-bold text-[#222222]">{pinTarget.nama}</span>.
+            </p>
+
+            {pinError && (
+              <div
+                role="alert"
+                className="mb-4 rounded-lg border-[0.4px] border-[#222222] bg-[#DD3010] px-3.5 py-2.5 text-sm font-bold text-white"
+              >
+                {pinError}
+              </div>
+            )}
+
+            <form onSubmit={handleSavePin} className="space-y-4">
+              <div>
+                <label htmlFor="emp-new-pin" className="block text-sm font-bold mb-1">
+                  PIN Baru (6 Digit Angka)
+                </label>
+                <input
+                  id="emp-new-pin"
+                  type="password"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={KASIR_PIN_LENGTH}
+                  value={newPin}
+                  onChange={(e) => setNewPin(sanitizePinInput(e.target.value))}
+                  placeholder="Masukkan 6 digit PIN baru"
+                  required
+                  className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] px-3.5 py-2 text-base font-bold tracking-[0.25em]"
+                />
+              </div>
+
+              <div className="flex justify-end gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPinTarget(null)}
+                  disabled={savingPin}
+                  className="min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-4 py-2 font-bold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPin}
+                  className="min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-[#FFEB2B] px-5 py-2 font-extrabold hover:bg-[#FFB81C] disabled:opacity-50"
+                >
+                  {savingPin ? 'Menyimpan...' : 'Simpan PIN'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       <ConfirmModal
         open={Boolean(resetTarget)}
         title="Kirim Email Reset Password?"
@@ -512,6 +718,17 @@ export function EmployeeManagement({
         loading={toggling}
         onConfirm={handleConfirmToggle}
         onCancel={() => setToggleTarget(null)}
+      />
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Hapus Akun Karyawan?"
+        message={`Akun "${deleteTarget?.nama}" akan dihapus permanen dan tidak bisa lagi login ke sistem.`}
+        confirmLabel="Ya, Hapus"
+        variant="danger"
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
       />
     </div>
   );

@@ -4,10 +4,12 @@ export type BranchStatus = 'aktif' | 'nonaktif';
 export type StockStatus = 'aman' | 'menipis' | 'habis';
 export type PaymentMethod = 'Cash' | 'QRIS' | 'Debit';
 export type TransactionStatus = 'selesai' | 'dibatalkan';
+export type ShiftId = 'shift1' | 'shift2';
 
 export interface InitSettings {
   adminSeeded: boolean;
   firstLoginDone: boolean;
+  legacyKasirCleared?: boolean;
   createdAt?: unknown;
 }
 
@@ -34,7 +36,8 @@ export interface Branch {
 export interface AppUser {
   uid: string;
   nama: string;
-  email: string;
+  email?: string;
+  pinHash?: string;
   role: UserRole;
   branchId: string;
   foto?: string;
@@ -75,6 +78,7 @@ export interface Transaction {
   branchNama?: string;
   kasirId: string;
   kasirNama: string;
+  shift?: ShiftId;
   items: TransactionItem[];
   total: number;
   metodeBayar: PaymentMethod;

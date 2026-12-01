@@ -14,6 +14,7 @@ import {
   doc,
   getDoc,
   getDocFromServer,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -30,10 +31,17 @@ import {
   auth,
   createSecondaryAuthUser,
   db,
+  firebaseConfig,
   getFirebaseErrorMessage,
   handleFirestoreError,
   OperationType,
 } from '../firebase/config';
+import {
+  buildKasirAuthEmail,
+  buildKasirAuthPassword,
+  hashKasirPin,
+  isValidKasirPin,
+} from '../utils/pinAuth';
 import { INITIAL_ADMIN_SEED } from '../firebase/seedConfig';
 import type {
   AccountStatus,
@@ -49,6 +57,7 @@ import type {
   InitSettings,
   MenuItem,
   PaymentMethod,
+  ShiftId,
   StockItem,
   StockStatus,
   Transaction,
@@ -56,6 +65,7 @@ import type {
   UserRole,
 } from '../types/index';
 import type { CompressedImageResult } from '../utils/compressImage';
+import { getShiftLabel, saveKasirShiftPreference } from '../utils/shift';
 import {
   formatTransactionNumber,
   getWIBDateKey,
@@ -192,7 +202,11 @@ export async function ensureSeedAdmin(): Promise<InitSettings> {
   }
 }
 
-export async function loginWithEmail(email: string, password: string): Promise<AppUser> {
+export async function loginWithEmail(
+  email: string,
+  password: string,
+  expectedRole?: UserRole
+): Promise<AppUser> {
   const cleanEmail = email.trim().toLowerCase();
   authFlowInProgress = true;
   try {
@@ -254,6 +268,14 @@ export async function loginWithEmail(email: string, password: string): Promise<A
       profile = snap.data() as AppUser;
     }
 
+    if (expectedRole && profile.role !== expectedRole) {
+      await signOut(auth).catch(() => undefined);
+      if (expectedRole === 'admin' && profile.role === 'kasir') {
+        throw new Error('Akun ini adalah akun Kasir. Gunakan tab Kasir untuk masuk dengan PIN.');
+      }
+      throw new Error('Peran akun tidak sesuai dengan tab login yang dipilih.');
+    }
+
     if (profile.status !== 'aktif') {
       await signOut(auth).catch(() => undefined);
       throw new Error('Akun dinonaktifkan, hubungi admin');
@@ -290,6 +312,141 @@ export async function loginWithEmail(email: string, password: string): Promise<A
     return profile;
   } finally {
     authFlowInProgress = false;
+  }
+}
+
+export async function loginWithPin(pin: string, shift?: ShiftId): Promise<AppUser> {
+  const cleanPin = pin.trim();
+  if (!isValidKasirPin(cleanPin)) {
+    throw new Error('PIN kasir harus berupa tepat 6 digit angka.');
+  }
+
+  const pinHash = await hashKasirPin(cleanPin, firebaseConfig.projectId);
+  const syntheticEmail = buildKasirAuthEmail(pinHash);
+  const syntheticPassword = buildKasirAuthPassword(pinHash);
+
+  authFlowInProgress = true;
+  try {
+    let cred;
+    try {
+      cred = await signInWithEmailAndPassword(auth, syntheticEmail, syntheticPassword);
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : '';
+      if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
+      ) {
+        throw new Error('PIN kasir salah atau belum terdaftar.');
+      }
+      throw err;
+    }
+
+    const uid = cred.user.uid;
+    let snap;
+    try {
+      snap = await getDoc(doc(db, 'users', uid));
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.GET, `users/${uid}`);
+      } finally {
+        await signOut(auth).catch(() => undefined);
+      }
+    }
+
+    if (!snap.exists()) {
+      await signOut(auth).catch(() => undefined);
+      throw new Error('Akun kasir belum terdaftar atau sudah dihapus admin.');
+    }
+
+    const profile = snap.data() as AppUser;
+    if (profile.role !== 'kasir') {
+      await signOut(auth).catch(() => undefined);
+      throw new Error('PIN hanya dapat digunakan untuk akun Kasir.');
+    }
+
+    if (profile.status !== 'aktif') {
+      await signOut(auth).catch(() => undefined);
+      throw new Error('Akun dinonaktifkan, hubungi admin');
+    }
+
+    if (shift) {
+      saveKasirShiftPreference(profile.uid, shift);
+    }
+
+    try {
+      const logRef = doc(collection(db, 'auditLogs'));
+      const shiftSuffix = shift ? ` - ${getShiftLabel(shift)}` : '';
+      await setDoc(logRef, {
+        aksi: 'Login',
+        oleh: profile.nama,
+        olehId: profile.uid,
+        branchId: profile.branchId || 'PUSAT',
+        detail: `${profile.nama} (kasir) masuk menggunakan PIN${shiftSuffix}`,
+        createdAt: serverTimestamp(),
+      });
+    } catch {
+      // Non-blocking audit log on login
+    }
+
+    return profile;
+  } finally {
+    authFlowInProgress = false;
+  }
+}
+
+export async function cleanupLegacyKasirAccounts(adminUser: AppUser): Promise<number> {
+  if (adminUser.role !== 'admin') return 0;
+
+  try {
+    const initRef = doc(db, 'settings', 'init');
+    const initSnap = await getDoc(initRef);
+    const initData = initSnap.exists() ? (initSnap.data() as Partial<InitSettings>) : null;
+    if (initData?.legacyKasirCleared) {
+      return 0;
+    }
+
+    const kasirQuery = query(collection(db, 'users'), where('role', '==', 'kasir'));
+    const kasirSnap = await getDocs(kasirQuery);
+    const docsToDelete = kasirSnap.docs;
+
+    const batchSize = 400;
+    for (let i = 0; i < docsToDelete.length; i += batchSize) {
+      const chunk = docsToDelete.slice(i, i + batchSize);
+      const batch = writeBatch(db);
+      for (const d of chunk) {
+        batch.delete(d.ref);
+      }
+      await batch.commit();
+    }
+
+    await setDoc(
+      initRef,
+      {
+        adminSeeded: initData?.adminSeeded ?? true,
+        firstLoginDone: initData?.firstLoginDone ?? true,
+        legacyKasirCleared: true,
+      },
+      { merge: true }
+    );
+
+    if (docsToDelete.length > 0) {
+      await writeAuditLog({
+        aksi: 'Hapus Semua Kasir Lama',
+        oleh: adminUser.nama,
+        olehId: adminUser.uid,
+        branchId: 'PUSAT',
+        detail: `Menghapus ${docsToDelete.length} akun kasir lama untuk migrasi login PIN`,
+      });
+    }
+
+    return docsToDelete.length;
+  } catch (err) {
+    console.error('Gagal membersihkan data kasir lama:', getFirebaseErrorMessage(err));
+    return 0;
   }
 }
 
@@ -770,8 +927,9 @@ export async function deleteMenu(menu: MenuItem, actor: AppUser): Promise<void> 
 export async function createEmployee(
   input: {
     nama: string;
-    email: string;
-    password: string;
+    email?: string;
+    password?: string;
+    pin?: string;
     role: UserRole;
     branchId: string;
     foto?: string;
@@ -779,25 +937,77 @@ export async function createEmployee(
   actor: AppUser
 ): Promise<void> {
   const cleanName = input.nama.trim();
-  const cleanEmail = input.email.trim().toLowerCase();
   if (!cleanName) throw new Error('Nama karyawan wajib diisi.');
-  if (!cleanEmail) throw new Error('Email karyawan wajib diisi.');
-  if (input.password.length < 6) throw new Error('Password minimal 6 karakter.');
-  if (input.role === 'kasir' && !input.branchId) {
-    throw new Error('Cabang penugasan wajib dipilih untuk kasir.');
-  }
 
   const assignedBranch = input.role === 'kasir' ? input.branchId : '';
   const cleanFoto = input.foto?.trim();
-  const uid = await createSecondaryAuthUser(cleanEmail, input.password);
+
+  if (input.role === 'kasir') {
+    if (!assignedBranch) {
+      throw new Error('Cabang penugasan wajib dipilih untuk kasir.');
+    }
+    const cleanPin = (input.pin ?? '').trim();
+    if (!isValidKasirPin(cleanPin)) {
+      throw new Error('PIN kasir harus tepat 6 digit angka.');
+    }
+
+    const pinHash = await hashKasirPin(cleanPin, firebaseConfig.projectId);
+    const existingPinSnap = await getDocs(
+      query(collection(db, 'users'), where('pinHash', '==', pinHash))
+    );
+    if (!existingPinSnap.empty) {
+      throw new Error('PIN sudah digunakan kasir lain. Gunakan kombinasi PIN berbeda.');
+    }
+
+    const authEmail = buildKasirAuthEmail(pinHash);
+    const authPassword = buildKasirAuthPassword(pinHash);
+    const uid = await createSecondaryAuthUser(authEmail, authPassword, {
+      allowRecreateOrphaned: true,
+    });
+
+    try {
+      const payload: Record<string, unknown> = {
+        uid,
+        nama: cleanName,
+        pinHash,
+        role: 'kasir',
+        branchId: assignedBranch,
+        status: 'aktif',
+        isInitialPassword: false,
+        createdAt: serverTimestamp(),
+      };
+      if (cleanFoto) {
+        payload.foto = cleanFoto;
+      }
+
+      await setDoc(doc(db, 'users', uid), payload);
+      await writeAuditLog({
+        aksi: 'Tambah Karyawan',
+        oleh: actor.nama,
+        olehId: actor.uid,
+        branchId: assignedBranch,
+        detail: `Menambah akun kasir ${cleanName} (Login PIN)`,
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `users/${uid}`);
+    }
+    return;
+  }
+
+  const cleanEmail = (input.email ?? '').trim().toLowerCase();
+  const cleanPassword = input.password ?? '';
+  if (!cleanEmail) throw new Error('Email admin wajib diisi.');
+  if (cleanPassword.length < 6) throw new Error('Password minimal 6 karakter.');
+
+  const uid = await createSecondaryAuthUser(cleanEmail, cleanPassword);
 
   try {
     const payload: Record<string, unknown> = {
       uid,
       nama: cleanName,
       email: cleanEmail,
-      role: input.role,
-      branchId: assignedBranch,
+      role: 'admin',
+      branchId: '',
       status: 'aktif',
       isInitialPassword: false,
       createdAt: serverTimestamp(),
@@ -811,8 +1021,8 @@ export async function createEmployee(
       aksi: 'Tambah Karyawan',
       oleh: actor.nama,
       olehId: actor.uid,
-      branchId: assignedBranch || 'PUSAT',
-      detail: `Menambah akun ${input.role} ${cleanName} (${cleanEmail})`,
+      branchId: 'PUSAT',
+      detail: `Menambah akun admin ${cleanName} (${cleanEmail})`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `users/${uid}`);
@@ -846,15 +1056,100 @@ export async function updateEmployee(
     await updateDoc(doc(db, 'users', employee.uid), updatePayload);
 
     const deactivated = employee.status !== updates.status && updates.status === 'nonaktif';
+    const identityLabel = employee.email ? `(${employee.email})` : '(Login PIN)';
     await writeAuditLog({
       aksi: deactivated ? 'Nonaktifkan Karyawan' : 'Ubah Data Karyawan',
       oleh: actor.nama,
       olehId: actor.uid,
       branchId: assignedBranch || 'PUSAT',
-      detail: `${deactivated ? 'Menonaktifkan' : 'Memperbarui'} akun ${updates.role} ${updates.nama.trim()} (${employee.email})`,
+      detail: `${deactivated ? 'Menonaktifkan' : 'Memperbarui'} akun ${updates.role} ${updates.nama.trim()} ${identityLabel}`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `users/${employee.uid}`);
+  }
+}
+
+export async function changeKasirPin(
+  employee: AppUser,
+  newPin: string,
+  actor: AppUser
+): Promise<void> {
+  if (employee.role !== 'kasir') {
+    throw new Error('Ganti PIN hanya berlaku untuk akun Kasir.');
+  }
+  const cleanPin = newPin.trim();
+  if (!isValidKasirPin(cleanPin)) {
+    throw new Error('PIN kasir baru harus tepat 6 digit angka.');
+  }
+
+  const newPinHash = await hashKasirPin(cleanPin, firebaseConfig.projectId);
+  if (employee.pinHash && employee.pinHash === newPinHash) {
+    throw new Error('PIN baru harus berbeda dari PIN sebelumnya.');
+  }
+
+  const existingPinSnap = await getDocs(
+    query(collection(db, 'users'), where('pinHash', '==', newPinHash))
+  );
+  if (!existingPinSnap.empty) {
+    throw new Error('PIN sudah digunakan kasir lain. Gunakan kombinasi PIN berbeda.');
+  }
+
+  const newUid = await createSecondaryAuthUser(
+    buildKasirAuthEmail(newPinHash),
+    buildKasirAuthPassword(newPinHash),
+    { allowRecreateOrphaned: true }
+  );
+
+  try {
+    const batch = writeBatch(db);
+    const nextPayload: Record<string, unknown> = {
+      uid: newUid,
+      nama: employee.nama,
+      pinHash: newPinHash,
+      role: 'kasir',
+      branchId: employee.branchId,
+      status: employee.status,
+      isInitialPassword: false,
+      createdAt: serverTimestamp(),
+    };
+    if (employee.foto) {
+      nextPayload.foto = employee.foto;
+    }
+
+    batch.set(doc(db, 'users', newUid), nextPayload);
+    batch.delete(doc(db, 'users', employee.uid));
+    await batch.commit();
+
+    await writeAuditLog({
+      aksi: 'Ganti PIN Kasir',
+      oleh: actor.nama,
+      olehId: actor.uid,
+      branchId: employee.branchId || 'PUSAT',
+      detail: `Memperbarui PIN login kasir ${employee.nama}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `users/${newUid}`);
+  }
+}
+
+export async function deleteEmployee(
+  employee: AppUser,
+  actor: AppUser
+): Promise<void> {
+  if (employee.uid === actor.uid) {
+    throw new Error('Anda tidak dapat menghapus akun Anda sendiri.');
+  }
+  try {
+    await deleteDoc(doc(db, 'users', employee.uid));
+    await writeAuditLog({
+      aksi: 'Hapus Karyawan',
+      oleh: actor.nama,
+      olehId: actor.uid,
+      branchId: employee.branchId || 'PUSAT',
+      detail: `Menghapus akun ${employee.role} ${employee.nama}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `users/${employee.uid}`);
   }
 }
 
@@ -862,6 +1157,9 @@ export async function sendEmployeePasswordReset(
   employee: AppUser,
   actor: AppUser
 ): Promise<void> {
+  if (!employee.email) {
+    throw new Error('Akun kasir menggunakan PIN. Gunakan tombol Ganti PIN.');
+  }
   await sendPasswordResetEmail(auth, employee.email);
   await writeAuditLog({
     aksi: 'Reset Password Karyawan',
@@ -875,12 +1173,13 @@ export async function sendEmployeePasswordReset(
 export async function createPosTransaction(params: {
   branch: Branch;
   kasir: AppUser;
+  shift?: ShiftId;
   items: TransactionItem[];
   metodeBayar: PaymentMethod;
   uangDiterima: number;
   kembalian: number;
 }): Promise<Transaction> {
-  const { branch, kasir, items, metodeBayar, uangDiterima, kembalian } = params;
+  const { branch, kasir, shift, items, metodeBayar, uangDiterima, kembalian } = params;
   if (items.length === 0) throw new Error('Keranjang belanja masih kosong.');
 
   const total = items.reduce((sum, item) => sum + item.subtotal, 0);
@@ -913,7 +1212,7 @@ export async function createPosTransaction(params: {
         });
       }
 
-      transaction.set(txRef, {
+      const txPayload: Record<string, unknown> = {
         id: txRef.id,
         nomorTransaksi,
         branchId: branch.id,
@@ -927,7 +1226,12 @@ export async function createPosTransaction(params: {
         kembalian,
         status: 'selesai',
         createdAt: serverTimestamp(),
-      });
+      };
+      if (shift) {
+        txPayload.shift = shift;
+      }
+
+      transaction.set(txRef, txPayload);
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `transactions/${txRef.id}`);
@@ -940,6 +1244,7 @@ export async function createPosTransaction(params: {
     branchNama: branch.nama,
     kasirId: kasir.uid,
     kasirNama: kasir.nama,
+    ...(shift ? { shift } : {}),
     items,
     total,
     metodeBayar,

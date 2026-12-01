@@ -1,8 +1,8 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Ban, Download, Receipt, X } from 'lucide-react';
+import { Ban, Download, Moon, Receipt, Sun, X } from 'lucide-react';
 import { getFirebaseErrorMessage } from '../../firebase/config';
 import { cancelTransaction } from '../../services/firestore';
-import type { AppUser, Branch, BrandSettings, Transaction } from '../../types/index';
+import type { AppUser, Branch, BrandSettings, ShiftId, Transaction } from '../../types/index';
 import {
   formatDateTimeWIB,
   formatRupiah,
@@ -12,6 +12,12 @@ import {
   type DatePreset,
 } from '../../utils/format';
 import { exportTransactionsToExcel } from '../../utils/excel';
+import {
+  computeShiftOmzetSummary,
+  getShiftShortLabel,
+  resolveTransactionShift,
+  SHIFT_OPTIONS,
+} from '../../utils/shift';
 import { DatePresetSelector } from '../DatePresetSelector';
 import { ReceiptModal } from '../ReceiptModal';
 
@@ -25,6 +31,7 @@ interface SalesReportProps {
 export function SalesReport({ transactions, branches, brand, actor }: SalesReportProps) {
   const todayIso = getWIBISODate(new Date());
   const [branchFilter, setBranchFilter] = useState<string>('ALL');
+  const [shiftFilter, setShiftFilter] = useState<'ALL' | ShiftId>('ALL');
   const [preset, setPreset] = useState<DatePreset>('today');
   const [startDate, setStartDate] = useState<string>(todayIso);
   const [endDate, setEndDate] = useState<string>(todayIso);
@@ -46,12 +53,22 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
 
   const branchMap = useMemo(() => new Map(branches.map((b) => [b.id, b])), [branches]);
 
-  const filteredTx = useMemo(() => {
+  const baseFilteredTx = useMemo(() => {
     return transactions.filter((tx) => {
       if (branchFilter !== 'ALL' && tx.branchId !== branchFilter) return false;
       return isTimestampInWIBDateRange(tx.createdAt, startDate, endDate);
     });
   }, [transactions, branchFilter, startDate, endDate]);
+
+  const shiftSummary = useMemo(
+    () => computeShiftOmzetSummary(baseFilteredTx),
+    [baseFilteredTx]
+  );
+
+  const filteredTx = useMemo(() => {
+    if (shiftFilter === 'ALL') return baseFilteredTx;
+    return baseFilteredTx.filter((tx) => resolveTransactionShift(tx) === shiftFilter);
+  }, [baseFilteredTx, shiftFilter]);
 
   const summary = useMemo(() => {
     let omzet = 0;
@@ -115,7 +132,7 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
             <label htmlFor="report-branch" className="block text-xs font-bold text-neutral-600 mb-1">
               Cabang
@@ -130,6 +147,25 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
               {branches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.nama} ({b.kode})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="report-shift" className="block text-xs font-bold text-neutral-600 mb-1">
+              Shift
+            </label>
+            <select
+              id="report-shift"
+              value={shiftFilter}
+              onChange={(e) => setShiftFilter(e.target.value as 'ALL' | ShiftId)}
+              className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
+            >
+              <option value="ALL">Semua Shift</option>
+              {SHIFT_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
                 </option>
               ))}
             </select>
@@ -191,6 +227,45 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
         </div>
       </div>
 
+      {/* Summary Omset Per Shift */}
+      <section aria-label="Summary Omset Per Shift" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-4 shadow-[0_2px_8px_rgba(34,34,34,0.08)] flex items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#222222]">
+              <Sun className="h-4 w-4" />
+              <span>Summary {shiftSummary.shift1.label}</span>
+            </div>
+            <div className="mt-1.5 text-xl font-extrabold font-mono-num text-[#222222]">
+              {formatRupiah(shiftSummary.shift1.omzet)}
+            </div>
+            <div className="mt-0.5 text-xs font-semibold text-neutral-600">
+              {shiftSummary.shift1.count} transaksi selesai ({shiftSummary.shift1.percentage}% dari omzet)
+            </div>
+          </div>
+          <span className="rounded-lg border-[0.4px] border-[#222222] bg-[#FFEB2B] px-3 py-1.5 font-mono-num text-sm font-extrabold text-[#222222]">
+            {shiftSummary.shift1.percentage}%
+          </span>
+        </div>
+
+        <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-4 shadow-[0_2px_8px_rgba(34,34,34,0.08)] flex items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#222222]">
+              <Moon className="h-4 w-4" />
+              <span>Summary {shiftSummary.shift2.label}</span>
+            </div>
+            <div className="mt-1.5 text-xl font-extrabold font-mono-num text-[#222222]">
+              {formatRupiah(shiftSummary.shift2.omzet)}
+            </div>
+            <div className="mt-0.5 text-xs font-semibold text-neutral-600">
+              {shiftSummary.shift2.count} transaksi selesai ({shiftSummary.shift2.percentage}% dari omzet)
+            </div>
+          </div>
+          <span className="rounded-lg border-[0.4px] border-[#222222] bg-[#FFFDF5] px-3 py-1.5 font-mono-num text-sm font-extrabold text-[#222222]">
+            {shiftSummary.shift2.percentage}%
+          </span>
+        </div>
+      </section>
+
       {/* Transactions Table */}
       {filteredTx.length === 0 ? (
         <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-10 text-center shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
@@ -208,6 +283,7 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
                   <th className="px-4 py-3 font-bold">No. Transaksi</th>
                   <th className="px-4 py-3 font-bold">Waktu (WIB)</th>
                   <th className="px-4 py-3 font-bold">Cabang</th>
+                  <th className="px-4 py-3 font-bold">Shift</th>
                   <th className="px-4 py-3 font-bold">Kasir</th>
                   <th className="px-4 py-3 font-bold">Metode</th>
                   <th className="px-4 py-3 font-bold text-right">Total</th>
@@ -218,6 +294,7 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
               <tbody className="divide-y-[0.4px] divide-neutral-200">
                 {filteredTx.map((tx) => {
                   const branch = branchMap.get(tx.branchId);
+                  const txShift = resolveTransactionShift(tx);
                   return (
                     <tr key={tx.id} className="hover:bg-[#FFFDF5]">
                       <td className="px-4 py-3 font-mono-num font-bold text-[#222222] whitespace-nowrap">
@@ -228,6 +305,11 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
                       </td>
                       <td className="px-4 py-3 font-semibold">
                         {branch?.nama || tx.branchNama || tx.branchId}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className="inline-block rounded-lg border-[0.4px] border-[#222222]/40 bg-[#FFFDF5] px-2.5 py-0.5 text-xs font-extrabold text-[#222222]">
+                          {getShiftShortLabel(txShift)}
+                        </span>
                       </td>
                       <td className="px-4 py-3">{tx.kasirNama}</td>
                       <td className="px-4 py-3 font-bold">{tx.metodeBayar}</td>

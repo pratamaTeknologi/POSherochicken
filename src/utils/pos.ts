@@ -17,6 +17,12 @@ import {
   toDate,
   wibIsoDateToDate,
 } from './format';
+import {
+  computeShiftOmzetSummary,
+  getShiftLabel,
+  resolveTransactionShift,
+  type ShiftOmzetSummary,
+} from './shift';
 
 export function buildCartKey(menuId: string, levelPedas: string, catatan: string): string {
   return `${menuId}__${levelPedas.trim()}__${catatan.trim().toLowerCase()}`;
@@ -152,6 +158,7 @@ export interface DashboardStats {
   chartGranularity: 'day' | 'week' | 'month';
   chartData: Array<Record<string, string | number>>;
   topMenus: Array<{ rank: number; nama: string; qty: number; revenue: number }>;
+  shiftSummary: ShiftOmzetSummary;
   branchComparison: Array<{
     branchId: string;
     branchNama: string;
@@ -179,6 +186,7 @@ export function computeDashboardStats(
 
   const validTx = transactions.filter((t) => t.status === 'selesai');
   const activeExpenses = expenses.filter((e) => e.status === 'aktif');
+  const periodCompletedTx: Transaction[] = [];
 
   let periodRevenue = 0;
   let periodExpense = 0;
@@ -263,6 +271,7 @@ export function computeDashboardStats(
     if (!dt) continue;
     const iso = getWIBISODate(dt);
 
+    periodCompletedTx.push(tx);
     periodRevenue += tx.total;
     periodCount += 1;
     branchRev.set(tx.branchId, (branchRev.get(tx.branchId) ?? 0) + tx.total);
@@ -327,6 +336,7 @@ export function computeDashboardStats(
     chartGranularity,
     chartData: chartOrder.map((k) => chartMap.get(k)!),
     topMenus,
+    shiftSummary: computeShiftOmzetSummary(periodCompletedTx),
     branchComparison,
   };
 }
@@ -356,6 +366,7 @@ export function exportTransactionsToCsv(
     'Kembalian (Rp)',
     'Status',
     'Alasan Batal',
+    'Shift',
   ];
 
   const rows = transactions.map((tx) => {
@@ -378,6 +389,7 @@ export function exportTransactionsToCsv(
       tx.kembalian,
       tx.status,
       tx.alasanBatal ?? '',
+      getShiftLabel(resolveTransactionShift(tx)),
     ]
       .map(escapeCsvCell)
       .join(',');

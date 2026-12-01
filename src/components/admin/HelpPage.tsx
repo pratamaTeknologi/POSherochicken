@@ -55,7 +55,7 @@ export function HelpPage({
     {
       num: 4,
       label: 'Tambah Karyawan/Kasir',
-      description: 'Buat akun kasir untuk masing-masing cabang agar bisa mulai berjualan.',
+      description: 'Buat akun kasir beserta PIN 6 digit untuk masing-masing cabang.',
       done: stepCashierDone,
       tab: 'employees',
     },
@@ -127,7 +127,7 @@ export function HelpPage({
           <div className="rounded-lg border-[0.4px] border-[#222222]/40 bg-[#FFFDF5] p-4 space-y-1.5">
             <div className="text-sm font-extrabold text-[#222222]">1. Operasional Kasir</div>
             <p className="text-xs text-neutral-700 leading-relaxed">
-              Kasir login menggunakan akun cabang masing-masing, memilih menu di tab Kasir, mencatat pembayaran, dan mencetak struk otomatis.
+              Kasir login menggunakan PIN 6 digit cabang masing-masing, memilih menu di tab Kasir, mencatat pembayaran, dan mencetak struk otomatis.
             </p>
           </div>
           <div className="rounded-lg border-[0.4px] border-[#222222]/40 bg-[#FFFDF5] p-4 space-y-1.5">

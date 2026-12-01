@@ -2,6 +2,7 @@ import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, getFirebaseErrorMessage, testFirestoreConnection } from './firebase/config';
 import {
+  cleanupLegacyKasirAccounts,
   ensureSeedAdmin,
   getCachedBrandSettings,
   getUserProfile,
@@ -23,9 +24,11 @@ import type {
   BrandSettings,
   Expense,
   MenuItem,
+  ShiftId,
   StockItem,
   Transaction,
 } from './types/index';
+import { getDefaultShiftForDate, loadKasirShiftPreference, saveKasirShiftPreference } from './utils/shift';
 import { BrandLogo } from './components/BrandLogo';
 import { ChangePasswordPage } from './components/ChangePasswordPage';
 import { LoginPage } from './components/LoginPage';
@@ -99,10 +102,12 @@ function HeroChickenApp() {
 
   const [adminTab, setAdminTab] = useState<AdminTab>('dashboard');
   const [kasirTab, setKasirTab] = useState<KasirTab>('pos');
+  const [kasirShift, setKasirShift] = useState<ShiftId>(() => getDefaultShiftForDate());
 
   const currentUserRef = useRef<AppUser | null>(null);
   currentUserRef.current = currentUser;
   const seedingLockRef = useRef(true);
+  const legacyCleanupRanRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -147,6 +152,9 @@ function HeroChickenApp() {
             setAuthError('Akun dinonaktifkan, hubungi admin');
           } else {
             setAuthError('');
+            if (profile.role === 'kasir') {
+              setKasirShift(loadKasirShiftPreference(profile.uid));
+            }
             setCurrentUser(profile);
           }
         } catch (err) {
@@ -198,6 +206,10 @@ function HeroChickenApp() {
     if (currentUser.role === 'admin') {
       unsubs.push(subscribeUsers(setUsers, handleErr));
       unsubs.push(subscribeAuditLogs(setAuditLogs, handleErr));
+      if (!legacyCleanupRanRef.current) {
+        legacyCleanupRanRef.current = true;
+        cleanupLegacyKasirAccounts(currentUser).catch(() => undefined);
+      }
     }
 
     return () => {
@@ -228,8 +240,13 @@ function HeroChickenApp() {
       <LoginPage
         brand={brand}
         externalError={authError}
-        onSuccess={(user) => {
+        onSuccess={(user, shift) => {
           setAuthError('');
+          if (user.role === 'kasir') {
+            const resolvedShift = shift ?? loadKasirShiftPreference(user.uid);
+            saveKasirShiftPreference(user.uid, resolvedShift);
+            setKasirShift(resolvedShift);
+          }
           setCurrentUser(user);
         }}
       />
@@ -339,6 +356,7 @@ function HeroChickenApp() {
       user={currentUser}
       branch={assignedBranch}
       brand={brand}
+      shift={kasirShift}
       onLogout={handleLogout}
     >
       {dataError && (
@@ -357,8 +375,6 @@ function HeroChickenApp() {
         </div>
       )}
 
-      {kasirTab === 'password' && <ChangePasswordPage user={currentUser} />}
-
       {assignedBranch && assignedBranch.status === 'aktif' && (
         <>
           {kasirTab === 'pos' && (
@@ -367,6 +383,7 @@ function HeroChickenApp() {
               branch={assignedBranch}
               kasir={currentUser}
               brand={brand}
+              shift={kasirShift}
             />
           )}
           {kasirTab === 'history' && (

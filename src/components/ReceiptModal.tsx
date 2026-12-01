@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Printer, X } from 'lucide-react';
 import type { Branch, BrandSettings, Transaction } from '../types/index';
 import { formatDateTimeWIB, formatRupiah } from '../utils/format';
+import { getShiftLabel } from '../utils/shift';
 import {
   buildEscPosReceipt,
   disconnectBluetoothPrinter,
@@ -138,6 +139,12 @@ export function ReceiptModal({
           <span className={forPrint ? 'text-black' : 'text-neutral-600'}>Kasir</span>
           <span className="font-semibold text-right">{transaction.kasirNama}</span>
         </div>
+        {transaction.shift && (
+          <div className="flex justify-between gap-2">
+            <span className={forPrint ? 'text-black' : 'text-neutral-600'}>Shift</span>
+            <span className="font-semibold text-right">{getShiftLabel(transaction.shift)}</span>
+          </div>
+        )}
         {transaction.status === 'dibatalkan' && (
           <div
             className={`mt-2 rounded border-[0.4px] px-2 py-1 text-center font-extrabold ${

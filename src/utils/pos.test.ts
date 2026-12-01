@@ -158,11 +158,15 @@ test('Dashboard stats exclude cancelled transactions/expenses and aggregate per 
   assert.equal(stats.chartData.length, 7);
   assert.equal(stats.topMenus[0].rank, 1);
   assert.equal(stats.topMenus[0].qty, 2);
+  assert.equal(stats.shiftSummary.shift1.omzet, 30000);
+  assert.equal(stats.shiftSummary.shift1.count, 1);
+  assert.equal(stats.shiftSummary.shift2.omzet, 0);
 
   const csv = exportTransactionsToCsv(transactions, branches);
   assert.match(csv, /HC-PST-20261125-0001/);
   assert.match(csv, /Cabang Pusat/);
   assert.match(csv, /Salah input/);
+  assert.match(csv, /Shift 1 \(Pagi - Sore\)/);
 });
 
 test('Dashboard filters support 7-day default, custom range, and yearly monthly chart bucketing with ranked topMenus', () => {

@@ -7,6 +7,8 @@
       "properties": {
         "adminSeeded": { "type": "boolean" },
         "firstLoginDone": { "type": "boolean" },
+        "allowAdminRegistration": { "type": "boolean" },
+        "legacyKasirCleared": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["adminSeeded", "firstLoginDone"]
@@ -44,12 +46,13 @@
     },
     "AppUser": {
       "title": "AppUser",
-      "description": "Authenticated user profile and branch role.",
+      "description": "Authenticated user profile and branch role. Admin logs in with email/password; Kasir logs in with 6-digit PIN hash.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "nama": { "type": "string", "maxLength": 100 },
         "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "pinHash": { "type": "string", "pattern": "^[a-f0-9]{64}$", "minLength": 64, "maxLength": 64 },
         "role": { "type": "string", "enum": ["admin", "kasir"] },
         "branchId": { "type": "string", "maxLength": 128 },
         "foto": { "type": "string", "maxLength": 40000 },
@@ -57,7 +60,7 @@
         "isInitialPassword": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "nama", "email", "role", "branchId", "status"]
+      "required": ["uid", "nama", "role", "branchId", "status"]
     },
     "MenuItem": {
       "title": "MenuItem",
@@ -98,6 +101,7 @@
         "branchNama": { "type": "string", "maxLength": 120 },
         "kasirId": { "type": "string", "maxLength": 128 },
         "kasirNama": { "type": "string", "maxLength": 120 },
+        "shift": { "type": "string", "enum": ["shift1", "shift2"] },
         "items": { "type": "array" },
         "total": { "type": "number" },
         "metodeBayar": { "type": "string", "enum": ["Cash", "QRIS", "Debit"] },

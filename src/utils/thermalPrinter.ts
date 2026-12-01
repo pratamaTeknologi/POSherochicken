@@ -1,5 +1,6 @@
 import type { Branch, BrandSettings, Transaction } from '../types/index';
 import { formatDateTimeWIB, formatRupiah } from './format';
+import { getShiftLabel } from './shift';
 
 export type PaperWidth = '58mm' | '80mm';
 
@@ -272,6 +273,11 @@ export function buildEscPosReceipt(
   }
   for (const line of formatReceiptPair('Kasir', transaction.kasirNama, width)) {
     b.line(line);
+  }
+  if (transaction.shift) {
+    for (const line of formatReceiptPair('Shift', getShiftLabel(transaction.shift), width)) {
+      b.line(line);
+    }
   }
 
   if (transaction.status === 'dibatalkan') {

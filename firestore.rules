@@ -55,20 +55,26 @@ service cloud.firestore {
     // ==================== VALIDATORS ====================
     function isValidInit(data) {
       return data.keys().hasAll(['adminSeeded', 'firstLoginDone'])
-        && data.keys().hasOnly(['adminSeeded', 'firstLoginDone', 'allowAdminRegistration', 'createdAt'])
+        && data.keys().hasOnly(['adminSeeded', 'firstLoginDone', 'allowAdminRegistration', 'legacyKasirCleared', 'createdAt'])
         && data.adminSeeded is bool
         && data.firstLoginDone is bool
-        && (!('allowAdminRegistration' in data) || data.allowAdminRegistration is bool);
+        && (!('allowAdminRegistration' in data) || data.allowAdminRegistration is bool)
+        && (!('legacyKasirCleared' in data) || data.legacyKasirCleared is bool);
     }
 
     function isValidUser(data) {
-      return data.keys().hasAll(['uid', 'nama', 'email', 'role', 'branchId', 'status'])
-        && data.keys().hasOnly(['uid', 'nama', 'email', 'role', 'branchId', 'foto', 'status', 'isInitialPassword', 'createdAt'])
+      return data.keys().hasAll(['uid', 'nama', 'role', 'branchId', 'status'])
+        && data.keys().hasOnly(['uid', 'nama', 'email', 'pinHash', 'role', 'branchId', 'foto', 'status', 'isInitialPassword', 'createdAt'])
         && isValidId(data.uid)
         && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 100
-        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
         && data.role in ['admin', 'kasir']
         && data.branchId is string && data.branchId.size() <= 128
+        && (!('email' in data) || (data.email is string && data.email.size() <= 150))
+        && (!('pinHash' in data) || (data.pinHash is string && data.pinHash.size() == 64 && data.pinHash.matches('^[a-f0-9]{64}$')))
+        && (
+          (data.role == 'admin' && 'email' in data && data.email is string && data.email.size() >= 3)
+          || (data.role == 'kasir' && 'pinHash' in data && data.branchId.size() >= 1)
+        )
         && (!('foto' in data) || (data.foto is string && data.foto.size() <= 40000))
         && data.status in ['aktif', 'nonaktif']
         && (!('isInitialPassword' in data) || data.isInitialPassword is bool);
@@ -123,7 +129,7 @@ service cloud.firestore {
           'items', 'total', 'metodeBayar', 'uangDiterima', 'kembalian', 'status', 'createdAt'
         ])
         && data.keys().hasOnly([
-          'id', 'nomorTransaksi', 'branchId', 'branchNama', 'kasirId', 'kasirNama',
+          'id', 'nomorTransaksi', 'branchId', 'branchNama', 'kasirId', 'kasirNama', 'shift',
           'items', 'total', 'metodeBayar', 'uangDiterima', 'kembalian', 'status',
           'alasanBatal', 'dibatalkanOleh', 'dibatalkanAt', 'createdAt'
         ])
@@ -132,6 +138,7 @@ service cloud.firestore {
         && isValidId(data.branchId)
         && isValidId(data.kasirId)
         && data.kasirNama is string && data.kasirNama.size() >= 1 && data.kasirNama.size() <= 120
+        && (!('shift' in data) || data.shift in ['shift1', 'shift2'])
         && data.items is list && data.items.size() >= 1 && data.items.size() <= 100
         && data.total is number && data.total > 0
         && data.metodeBayar in ['Cash', 'QRIS', 'Debit']
@@ -241,7 +248,7 @@ service cloud.firestore {
         && isValidId(userId)
         && isValidUser(incoming())
         && incoming().uid == existing().uid;
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
     }
 
     // Branches collection: admin full access; kasir reads only their assigned branch

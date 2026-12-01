@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 import type { Branch, Expense, Transaction } from '../types/index';
 import { formatDateTimeWIB, formatDateWIB } from './format';
 import type { ProfitLossStats } from './pos';
+import { computeShiftOmzetSummary, getShiftLabel, resolveTransactionShift } from './shift';
 
 export interface ExcelSheetData {
   name: string;
@@ -54,6 +55,7 @@ export function buildTransactionsExcelRows(
     'Kembalian (Rp)',
     'Status',
     'Alasan Batal',
+    'Shift',
   ];
 
   const rows = transactions.map((tx) => {
@@ -76,6 +78,7 @@ export function buildTransactionsExcelRows(
       tx.kembalian,
       tx.status,
       tx.alasanBatal ?? '',
+      getShiftLabel(resolveTransactionShift(tx)),
     ];
   });
 
@@ -88,7 +91,29 @@ export function exportTransactionsToExcel(
   filename: string
 ): void {
   const rows = buildTransactionsExcelRows(transactions, branches);
-  const wb = createExcelWorkbook([{ name: 'Laporan Penjualan', rows }]);
+  const shiftSummary = computeShiftOmzetSummary(transactions);
+  const shiftRows: Array<Array<string | number>> = [
+    ['Shift', 'Jam Operasional', 'Transaksi Selesai', 'Total Omzet (Rp)', 'Kontribusi (%)'],
+    [
+      shiftSummary.shift1.label,
+      shiftSummary.shift1.timeRange,
+      shiftSummary.shift1.count,
+      shiftSummary.shift1.omzet,
+      shiftSummary.shift1.percentage,
+    ],
+    [
+      shiftSummary.shift2.label,
+      shiftSummary.shift2.timeRange,
+      shiftSummary.shift2.count,
+      shiftSummary.shift2.omzet,
+      shiftSummary.shift2.percentage,
+    ],
+    ['TOTAL KESELURUHAN', '-', shiftSummary.totalCount, shiftSummary.totalOmzet, 100],
+  ];
+  const wb = createExcelWorkbook([
+    { name: 'Laporan Penjualan', rows },
+    { name: 'Summary Omset Per Shift', rows: shiftRows },
+  ]);
   downloadWorkbook(wb, filename);
 }
 

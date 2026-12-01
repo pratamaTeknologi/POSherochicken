@@ -1,7 +1,9 @@
 import { deleteApp, getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
+  deleteUser,
   getAuth,
+  signInWithEmailAndPassword,
   signOut,
 } from 'firebase/auth';
 import {
@@ -55,16 +57,34 @@ export async function testFirestoreConnection(): Promise<boolean> {
  */
 export async function createSecondaryAuthUser(
   email: string,
-  password: string
+  password: string,
+  options?: { allowRecreateOrphaned?: boolean }
 ): Promise<string> {
-  const secondaryAppName = `HeroChickenSecondary_${Date.now()}`;
+  const cleanEmail = email.trim();
+  const secondaryAppName = `HeroChickenSecondary_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const secondaryApp = initializeApp(firebaseConfig, secondaryAppName);
   const secondaryAuth = getAuth(secondaryApp);
   try {
-    const cred = await createUserWithEmailAndPassword(secondaryAuth, email.trim(), password);
-    const uid = cred.user.uid;
-    await signOut(secondaryAuth);
-    return uid;
+    try {
+      const cred = await createUserWithEmailAndPassword(secondaryAuth, cleanEmail, password);
+      const uid = cred.user.uid;
+      await signOut(secondaryAuth);
+      return uid;
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : '';
+      if (options?.allowRecreateOrphaned && code === 'auth/email-already-in-use') {
+        const existingCred = await signInWithEmailAndPassword(secondaryAuth, cleanEmail, password);
+        await deleteUser(existingCred.user);
+        const freshCred = await createUserWithEmailAndPassword(secondaryAuth, cleanEmail, password);
+        const uid = freshCred.user.uid;
+        await signOut(secondaryAuth);
+        return uid;
+      }
+      throw err;
+    }
   } finally {
     await deleteApp(secondaryApp).catch(() => undefined);
   }

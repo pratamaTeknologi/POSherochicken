@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
-import { History, KeyRound, LogOut, Package, ShoppingBag, Wallet } from 'lucide-react';
-import type { AppUser, Branch, BrandSettings } from '../../types/index';
+import { History, LogOut, Package, ShoppingBag, Wallet } from 'lucide-react';
+import type { AppUser, Branch, BrandSettings, ShiftId } from '../../types/index';
+import { getShiftLabel } from '../../utils/shift';
 import { BrandLogo } from '../BrandLogo';
 import { HeaderClock } from '../HeaderClock';
 
-export type KasirTab = 'pos' | 'history' | 'expenses' | 'stock' | 'password';
+export type KasirTab = 'pos' | 'history' | 'expenses' | 'stock';
 
 interface KasirLayoutProps {
   activeTab: KasirTab;
@@ -12,6 +13,7 @@ interface KasirLayoutProps {
   user: AppUser;
   branch?: Branch;
   brand: BrandSettings;
+  shift?: ShiftId;
   onLogout: () => void;
   children: ReactNode;
 }
@@ -22,6 +24,7 @@ export function KasirLayout({
   user,
   branch,
   brand,
+  shift,
   onLogout,
   children,
 }: KasirLayoutProps) {
@@ -39,6 +42,7 @@ export function KasirLayout({
             </div>
             <div className="text-xs font-semibold text-white truncate">
               Kasir: {user.nama}
+              {shift ? ` · ${getShiftLabel(shift)}` : ''}
             </div>
           </div>
         </div>
@@ -96,18 +100,6 @@ export function KasirLayout({
               </button>
             </>
           )}
-          <button
-            type="button"
-            onClick={() => onSelectTab('password')}
-            className={`min-h-[44px] inline-flex items-center gap-2 rounded-lg border-[0.4px] px-4 py-2 text-sm font-extrabold whitespace-nowrap ${
-              activeTab === 'password'
-                ? 'border-[#FFEB2B] bg-[#FFEB2B] text-[#222222]'
-                : 'border-neutral-600 bg-neutral-800 text-white hover:bg-neutral-700'
-            }`}
-          >
-            <KeyRound className="h-4 w-4" />
-            <span>Ganti Password</span>
-          </button>
         </nav>
 
         <div className="flex items-center gap-2.5 shrink-0">
@@ -123,7 +115,7 @@ export function KasirLayout({
         </div>
       </header>
 
-      {isBlocked && activeTab !== 'password' ? (
+      {isBlocked ? (
         <main className="flex-1 flex items-center justify-center p-6">
           <div className="max-w-md w-full rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-8 text-center shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
             <div className="inline-block rounded-lg border-[0.4px] border-[#222222] bg-[#DD3010] px-3 py-1 text-xs font-extrabold text-white mb-3">

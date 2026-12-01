@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Moon, Sun } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -35,7 +36,7 @@ interface AdminDashboardProps {
   onNavigate: (tab: AdminTab) => void;
 }
 
-const CHART_COLORS = ['#FFEB2B', '#DD3010', '#222222', '#FFB81C'];
+const CHART_COLORS = ['#16A34A', '#4ADE80', '#15803D', '#86EFAC'];
 
 const PRESET_OPTIONS: Array<{ id: DashboardFilterPreset; label: string }> = [
   { id: 'day', label: 'Per Hari' },
@@ -305,6 +306,60 @@ export function AdminDashboard({
             </ResponsiveContainer>
           </div>
         )}
+      </section>
+
+      {/* Summary Omset Per Shift */}
+      <section
+        aria-label="Summary Omset Per Shift"
+        className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-5 shadow-[0_2px_8px_rgba(34,34,34,0.08)]"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 mb-4">
+          <h2 className="text-lg font-extrabold text-[#222222]">
+            Summary Omset Per Shift ({periodLabel})
+          </h2>
+          <span className="text-xs font-semibold text-neutral-600">
+            Total {stats.shiftSummary.totalCount} transaksi selesai
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {[stats.shiftSummary.shift1, stats.shiftSummary.shift2].map((row) => (
+            <div
+              key={row.shift}
+              className="rounded-lg border-[0.4px] border-[#222222]/40 bg-[#FFFDF5] p-4 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-extrabold text-sm text-[#222222]">
+                  {row.shift === 'shift1' ? (
+                    <Sun className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <Moon className="h-4 w-4 shrink-0" />
+                  )}
+                  <span>{row.label}</span>
+                </div>
+                <span className="rounded-lg border-[0.4px] border-[#222222] bg-[#FFEB2B] px-2.5 py-0.5 font-mono-num text-xs font-extrabold text-[#222222]">
+                  {row.percentage}%
+                </span>
+              </div>
+
+              <div className="flex items-baseline justify-between gap-3">
+                <div className="text-2xl font-extrabold font-mono-num text-[#222222]">
+                  {formatRupiah(row.omzet)}
+                </div>
+                <div className="text-xs font-bold text-neutral-600">
+                  {row.count} transaksi
+                </div>
+              </div>
+
+              <div className="h-2 w-full rounded-full border-[0.4px] border-[#222222]/30 bg-white overflow-hidden">
+                <div
+                  className="h-full bg-[#FFEB2B]"
+                  style={{ width: `${Math.min(100, Math.max(0, row.percentage))}%` }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
       </section>
 
       {/* Bottom 2 Columns: Top Menus & Branch Comparison */}

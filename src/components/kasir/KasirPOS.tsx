@@ -9,6 +9,7 @@ import type {
   CartItem,
   MenuItem,
   PaymentMethod,
+  ShiftId,
   Transaction,
 } from '../../types/index';
 import { formatAngka, formatRupiah, parseRupiahInput } from '../../utils/format';
@@ -28,9 +29,10 @@ interface KasirPOSProps {
   branch: Branch;
   kasir: AppUser;
   brand: BrandSettings;
+  shift: ShiftId;
 }
 
-export function KasirPOS({ menus, branch, kasir, brand }: KasirPOSProps) {
+export function KasirPOS({ menus, branch, kasir, brand, shift }: KasirPOSProps) {
   const availableMenus = useMemo(() => menus.filter((m) => m.tersedia), [menus]);
   const categories = useMemo(() => {
     const set = new Set(availableMenus.map((m) => m.kategori));
@@ -134,6 +136,7 @@ export function KasirPOS({ menus, branch, kasir, brand }: KasirPOSProps) {
       const tx = await createPosTransaction({
         branch,
         kasir,
+        shift,
         items: cart.map(({ cartKey: _ignored, ...item }) => item),
         metodeBayar,
         uangDiterima: finalUangDiterima,

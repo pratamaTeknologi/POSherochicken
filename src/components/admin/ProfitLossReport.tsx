@@ -252,7 +252,7 @@ export function ProfitLossReport({
                   <Bar
                     dataKey="omzet"
                     name="Omzet"
-                    fill="#FFEB2B"
+                    fill="#16A34A"
                     stroke="#222222"
                     strokeWidth={1.5}
                   />
