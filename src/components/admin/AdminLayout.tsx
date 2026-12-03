@@ -24,6 +24,7 @@ import {
 import type { AppUser, BrandSettings } from '../../types/index';
 import { BrandLogo } from '../BrandLogo';
 import { HeaderClock } from '../HeaderClock';
+import { PWAInstallButton } from '../PWAInstallButton';
 
 export type AdminTab =
   | 'dashboard'
@@ -262,6 +263,7 @@ export function AdminLayout({
           </div>
 
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            <PWAInstallButton variant="light" />
             <HeaderClock variant="light" />
             <span className="hidden sm:inline text-sm font-bold text-[#222222]">
               {user.nama}

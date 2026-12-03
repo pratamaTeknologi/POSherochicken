@@ -37,6 +37,7 @@ import { getDefaultShiftForDate, loadKasirShiftPreference, saveKasirShiftPrefere
 import { BrandLogo } from './components/BrandLogo';
 import { ChangePasswordPage } from './components/ChangePasswordPage';
 import { LoginPage } from './components/LoginPage';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { AdminLayout, type AdminTab } from './components/admin/AdminLayout';
 import { AttendancePage } from './components/admin/AttendancePage';
@@ -448,6 +449,7 @@ function HeroChickenApp() {
               transactions={transactions}
               branch={assignedBranch}
               brand={brand}
+              kasir={currentUser}
             />
           )}
           {kasirTab === 'expenses' && (
@@ -490,6 +492,7 @@ export default function App() {
   return (
     <AppErrorBoundary>
       <HeroChickenApp />
+      <OfflineIndicator />
     </AppErrorBoundary>
   );
 }

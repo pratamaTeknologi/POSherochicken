@@ -139,13 +139,16 @@ service cloud.firestore {
         && isValidId(data.branchId)
         && isValidId(data.kasirId)
         && data.kasirNama is string && data.kasirNama.size() >= 1 && data.kasirNama.size() <= 120
+        && (!('branchNama' in data) || (data.branchNama is string && data.branchNama.size() <= 120))
         && (!('shift' in data) || data.shift in ['shift1', 'shift2'])
         && data.items is list && data.items.size() >= 1 && data.items.size() <= 100
         && data.total is number && data.total > 0
         && data.metodeBayar in ['Cash', 'QRIS', 'Debit']
         && data.uangDiterima is number && data.uangDiterima >= data.total
         && data.kembalian is number && data.kembalian >= 0
-        && data.status in ['selesai', 'dibatalkan'];
+        && data.status in ['selesai', 'dibatalkan']
+        && (!('alasanBatal' in data) || (data.alasanBatal is string && data.alasanBatal.size() <= 300))
+        && (!('dibatalkanOleh' in data) || (data.dibatalkanOleh is string && data.dibatalkanOleh.size() <= 120));
     }
 
     function isValidStock(data) {
@@ -357,7 +360,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(counterId);
     }
 
-    // Transactions collection: kasir can create & read own branch only (no update/delete); admin can read & cancel (no delete)
+    // Transactions collection: kasir can create, read, and cancel own branch only; admin can read, cancel & delete
     match /transactions/{txId} {
       allow get: if isAdmin() || (isActiveKasir() && existing().branchId == currentUser().branchId);
       allow list: if isAdmin() || (isActiveKasir() && resource.data.branchId == currentUser().branchId);
@@ -375,16 +378,27 @@ service cloud.firestore {
             && incoming().kasirId == request.auth.uid
           )
         );
-      allow update: if isAdmin()
-        && isValidId(txId)
+      allow update: if isValidId(txId)
         && isValidTransaction(incoming())
+        && (
+          isAdmin()
+          || (isActiveKasir() && existing().branchId == currentUser().branchId)
+        )
         && existing().status == 'selesai'
         && incoming().status == 'dibatalkan'
-        && incoming().alasanBatal is string && incoming().alasanBatal.size() >= 1 && incoming().alasanBatal.size() <= 300
-        && incoming().dibatalkanOleh is string && incoming().dibatalkanOleh.size() >= 1
+        && incoming().id == existing().id
+        && incoming().nomorTransaksi == existing().nomorTransaksi
         && incoming().branchId == existing().branchId
         && incoming().kasirId == existing().kasirId
         && incoming().total == existing().total
+        && incoming().createdAt == existing().createdAt
+        && incoming().alasanBatal is string
+        && incoming().alasanBatal.size() >= 1
+        && incoming().alasanBatal.size() <= 300
+        && incoming().dibatalkanOleh is string
+        && incoming().dibatalkanOleh.size() >= 1
+        && incoming().dibatalkanOleh.size() <= 120
+        && incoming().dibatalkanAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'alasanBatal', 'dibatalkanOleh', 'dibatalkanAt']);
       allow delete: if isAdmin() && isValidId(txId);
     }

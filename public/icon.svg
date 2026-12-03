@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Hero Chicken">
+  <rect width="512" height="512" rx="96" fill="#FFEB2B" />
+  <rect x="16" y="16" width="480" height="480" rx="84" fill="none" stroke="#222222" stroke-width="16" />
+  <!-- Stylized Crisp Chicken Crest & Flame Emblem -->
+  <path
+    d="M196 154c0-26 20-46 44-46 10 0 19 4 26 10 6-14 20-24 36-24 22 0 40 18 40 40 0 8-2 15-6 21 15 8 24 23 24 41v12H184v-22c0-13 5-24 12-32z"
+    fill="#DD3010"
+    stroke="#222222"
+    stroke-width="12"
+    stroke-linejoin="round"
+  />
+  <!-- Bold Typography Badge -->
+  <text
+    x="256"
+    y="314"
+    text-anchor="middle"
+    font-family="Plus Jakarta Sans, Inter, system-ui, -apple-system, sans-serif"
+    font-weight="900"
+    font-size="108"
+    letter-spacing="-3"
+    fill="#222222"
+  >HERO</text>
+  <rect x="76" y="340" width="360" height="78" rx="18" fill="#DD3010" stroke="#222222" stroke-width="10" />
+  <text
+    x="256"
+    y="395"
+    text-anchor="middle"
+    font-family="Plus Jakarta Sans, Inter, system-ui, -apple-system, sans-serif"
+    font-weight="900"
+    font-size="50"
+    letter-spacing="4"
+    fill="#FFFFFF"
+  >CHICKEN</text>
+</svg>

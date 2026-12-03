@@ -1,7 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { Ban, Download, Moon, Receipt, Sun, X } from 'lucide-react';
-import { getFirebaseErrorMessage } from '../../firebase/config';
-import { cancelTransaction } from '../../services/firestore';
+import { useMemo, useState } from 'react';
+import { Ban, Download, Moon, Receipt, Sun } from 'lucide-react';
 import type { AppUser, Branch, BrandSettings, ShiftId, Transaction } from '../../types/index';
 import {
   formatDateTimeWIB,
@@ -24,6 +22,11 @@ import {
   resolveTransactionShift,
   SHIFT_OPTIONS,
 } from '../../utils/shift';
+import {
+  filterTransactionsByStatus,
+  type TransactionStatusFilter,
+} from '../../utils/transactionCancel';
+import { CancelTransactionModal } from '../CancelTransactionModal';
 import { DatePresetSelector } from '../DatePresetSelector';
 import { ExpandableFilterPanel } from '../ExpandableFilterPanel';
 import { ReceiptModal } from '../ReceiptModal';
@@ -39,6 +42,7 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
   const todayIso = getWIBISODate(new Date());
   const [branchFilter, setBranchFilter] = useState<string>('ALL');
   const [shiftFilter, setShiftFilter] = useState<'ALL' | ShiftId>('ALL');
+  const [statusFilter, setStatusFilter] = useState<TransactionStatusFilter>('ALL');
   const [preset, setPreset] = useState<DatePreset>('today');
   const [startDate, setStartDate] = useState<string>(todayIso);
   const [endDate, setEndDate] = useState<string>(todayIso);
@@ -54,9 +58,6 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
 
   const [receiptTx, setReceiptTx] = useState<Transaction | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Transaction | null>(null);
-  const [alasanBatal, setAlasanBatal] = useState('');
-  const [cancelling, setCancelling] = useState(false);
-  const [error, setError] = useState('');
 
   const branchMap = useMemo(() => new Map(branches.map((b) => [b.id, b])), [branches]);
 
@@ -73,9 +74,12 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
   );
 
   const filteredTx = useMemo(() => {
-    if (shiftFilter === 'ALL') return baseFilteredTx;
-    return baseFilteredTx.filter((tx) => resolveTransactionShift(tx) === shiftFilter);
-  }, [baseFilteredTx, shiftFilter]);
+    const byShift =
+      shiftFilter === 'ALL'
+        ? baseFilteredTx
+        : baseFilteredTx.filter((tx) => resolveTransactionShift(tx) === shiftFilter);
+    return filterTransactionsByStatus(byShift, statusFilter);
+  }, [baseFilteredTx, shiftFilter, statusFilter]);
 
   const summary = useMemo(() => {
     let omzet = 0;
@@ -100,36 +104,17 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
     );
   };
 
-  const handleCancelSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!cancelTarget) return;
-    setError('');
-    if (!alasanBatal.trim()) {
-      setError('Alasan pembatalan wajib diisi.');
-      return;
-    }
-
-    setCancelling(true);
-    try {
-      await cancelTransaction(cancelTarget, alasanBatal, actor);
-      setCancelTarget(null);
-      setAlasanBatal('');
-    } catch (err) {
-      setError(getFirebaseErrorMessage(err));
-    } finally {
-      setCancelling(false);
-    }
-  };
-
   const activeFilterCount = countActiveFilters([
     preset !== 'today',
     branchFilter !== 'ALL',
     shiftFilter !== 'ALL',
+    statusFilter !== 'ALL',
   ]);
 
   const handleResetFilters = () => {
     setBranchFilter('ALL');
     setShiftFilter('ALL');
+    setStatusFilter('ALL');
     handleSelectPreset('today');
   };
 
@@ -145,6 +130,11 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
             ? 'Semua Cabang'
             : (branchMap.get(branchFilter)?.nama ?? 'Cabang Dipilih'),
           shiftFilter === 'ALL' ? 'Semua Shift' : getShiftShortLabel(shiftFilter),
+          statusFilter === 'ALL'
+            ? 'Semua Status'
+            : statusFilter === 'selesai'
+              ? 'Selesai'
+              : 'Dibatalkan',
           formatFilterDateRangeSummary(startDate, endDate),
         ])}
         activeCount={activeFilterCount}
@@ -162,7 +152,7 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
         }
         quickSlot={<DatePresetSelector value={preset} onChange={handleSelectPreset} />}
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div>
             <label htmlFor="report-branch" className="block text-xs font-bold text-neutral-600 mb-1">
               Cabang
@@ -198,6 +188,22 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
                   {opt.label}
                 </option>
               ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="report-status" className="block text-xs font-bold text-neutral-600 mb-1">
+              Status
+            </label>
+            <select
+              id="report-status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as TransactionStatusFilter)}
+              className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
+            >
+              <option value="ALL">Semua Status</option>
+              <option value="selesai">Selesai</option>
+              <option value="dibatalkan">Dibatalkan</option>
             </select>
           </div>
 
@@ -343,7 +349,13 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
                       </td>
                       <td className="px-4 py-3">{tx.kasirNama}</td>
                       <td className="px-4 py-3 font-bold">{tx.metodeBayar}</td>
-                      <td className="px-4 py-3 font-mono-num text-right font-extrabold">
+                      <td
+                        className={`px-4 py-3 font-mono-num text-right whitespace-nowrap ${
+                          tx.status === 'dibatalkan'
+                            ? 'line-through font-semibold text-neutral-500'
+                            : 'font-extrabold text-[#222222]'
+                        }`}
+                      >
                         {formatRupiah(tx.total)}
                       </td>
                       <td className="px-4 py-3">
@@ -359,6 +371,7 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
                         {tx.status === 'dibatalkan' && tx.alasanBatal && (
                           <div className="mt-1 text-xs text-[#DD3010] font-semibold">
                             {tx.alasanBatal}
+                            {tx.dibatalkanOleh ? ` · Oleh: ${tx.dibatalkanOleh}` : ''}
                           </div>
                         )}
                       </td>
@@ -367,7 +380,7 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
                           <button
                             type="button"
                             onClick={() => setReceiptTx(tx)}
-                            className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-1 text-xs font-bold hover:bg-[#FFEB2B]"
+                            className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-1 text-xs font-bold hover:bg-[#FFEB2B] whitespace-nowrap shrink-0"
                           >
                             <Receipt className="h-3.5 w-3.5" />
                             <span>Struk</span>
@@ -375,12 +388,8 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
                           {tx.status === 'selesai' && (
                             <button
                               type="button"
-                              onClick={() => {
-                                setCancelTarget(tx);
-                                setAlasanBatal('');
-                                setError('');
-                              }}
-                              className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border-[0.4px] border-[#222222] bg-[#DD3010] px-3 py-1 text-xs font-bold text-white hover:bg-[#b8260b]"
+                              onClick={() => setCancelTarget(tx)}
+                              className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border-[0.4px] border-[#222222] bg-[#DD3010] px-3 py-1 text-xs font-bold text-white hover:bg-[#b8260b] whitespace-nowrap shrink-0"
                             >
                               <Ban className="h-3.5 w-3.5" />
                               <span>Batalkan</span>
@@ -397,81 +406,11 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
         </div>
       )}
 
-      {/* Cancel Transaction Modal */}
-      {cancelTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="cancel-tx-title"
-        >
-          <div className="w-full max-w-md rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-6 shadow-md">
-            <div className="flex items-center justify-between border-b-[0.4px] border-[#222222] pb-3 mb-4">
-              <h2 id="cancel-tx-title" className="text-xl font-extrabold text-[#222222]">
-                Batalkan Transaksi
-              </h2>
-              <button
-                type="button"
-                onClick={() => setCancelTarget(null)}
-                aria-label="Tutup"
-                className="rounded-lg border-[0.4px] border-[#222222] bg-white p-1.5"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <p className="text-sm text-neutral-700 mb-4">
-              Transaksi <strong className="font-mono-num">{cancelTarget.nomorTransaksi}</strong>{' '}
-              sebesar <strong>{formatRupiah(cancelTarget.total)}</strong> akan ditandai sebagai{' '}
-              <strong>dibatalkan</strong> dan tidak dihitung ke omzet. Data tetap tersimpan untuk audit.
-            </p>
-
-            {error && (
-              <div
-                role="alert"
-                className="mb-4 rounded-lg border-[0.4px] border-[#222222] bg-[#DD3010] px-3.5 py-2.5 text-sm font-bold text-white"
-              >
-                {error}
-              </div>
-            )}
-
-            <form onSubmit={handleCancelSubmit} className="space-y-4">
-              <div>
-                <label htmlFor="cancel-reason" className="block text-sm font-bold mb-1">
-                  Alasan Pembatalan (Wajib)
-                </label>
-                <textarea
-                  id="cancel-reason"
-                  rows={3}
-                  value={alasanBatal}
-                  onChange={(e) => setAlasanBatal(e.target.value)}
-                  placeholder="Contoh: Salah input jumlah pesanan oleh kasir"
-                  required
-                  className="w-full rounded-lg border-[0.4px] border-[#222222] px-3.5 py-2 text-base"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setCancelTarget(null)}
-                  disabled={cancelling}
-                  className="min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-5 py-2 font-bold"
-                >
-                  Tutup
-                </button>
-                <button
-                  type="submit"
-                  disabled={cancelling}
-                  className="min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-[#DD3010] px-5 py-2 font-extrabold text-white hover:bg-[#b8260b] disabled:opacity-50"
-                >
-                  {cancelling ? 'Membatalkan...' : 'Konfirmasi Batalkan'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <CancelTransactionModal
+        transaction={cancelTarget}
+        actor={actor}
+        onClose={() => setCancelTarget(null)}
+      />
 
       <ReceiptModal
         transaction={receiptTx}

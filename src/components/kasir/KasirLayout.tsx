@@ -4,6 +4,7 @@ import type { AppUser, Branch, BrandSettings, ShiftId } from '../../types/index'
 import { getShiftLabel } from '../../utils/shift';
 import { BrandLogo } from '../BrandLogo';
 import { HeaderClock } from '../HeaderClock';
+import { PWAInstallButton } from '../PWAInstallButton';
 
 export type KasirTab = 'pos' | 'history' | 'expenses' | 'stock' | 'attendance' | 'cleanliness';
 
@@ -127,6 +128,7 @@ export function KasirLayout({
         </nav>
 
         <div className="flex items-center gap-2.5 shrink-0">
+          <PWAInstallButton variant="dark" />
           <HeaderClock variant="dark" />
           <button
             type="button"

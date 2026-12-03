@@ -1,14 +1,20 @@
 import { useMemo, useState } from 'react';
-import { Moon, Receipt, Sun } from 'lucide-react';
-import type { Branch, BrandSettings, ShiftId, Transaction } from '../../types/index';
+import { Ban, Moon, Receipt, Sun } from 'lucide-react';
+import type { AppUser, Branch, BrandSettings, ShiftId, Transaction } from '../../types/index';
 import { formatDateTimeWIB, formatRupiah, getWIBISODate, toDate } from '../../utils/format';
-import { buildFilterSummaryText } from '../../utils/filterUi';
+import { buildFilterSummaryText, countActiveFilters } from '../../utils/filterUi';
 import {
   computeShiftOmzetSummary,
   getShiftShortLabel,
   resolveTransactionShift,
   SHIFT_OPTIONS,
 } from '../../utils/shift';
+import {
+  filterTransactionsByStatus,
+  summarizeTransactionCounts,
+  type TransactionStatusFilter,
+} from '../../utils/transactionCancel';
+import { CancelTransactionModal } from '../CancelTransactionModal';
 import { ExpandableFilterPanel } from '../ExpandableFilterPanel';
 import { ReceiptModal } from '../ReceiptModal';
 
@@ -16,11 +22,14 @@ interface KasirHistoryProps {
   transactions: Transaction[];
   branch: Branch;
   brand: BrandSettings;
+  kasir: AppUser;
 }
 
-export function KasirHistory({ transactions, branch, brand }: KasirHistoryProps) {
+export function KasirHistory({ transactions, branch, brand, kasir }: KasirHistoryProps) {
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<Transaction | null>(null);
   const [shiftFilter, setShiftFilter] = useState<'ALL' | ShiftId>('ALL');
+  const [statusFilter, setStatusFilter] = useState<TransactionStatusFilter>('ALL');
   const todayIso = getWIBISODate(new Date());
 
   const todayTransactions = useMemo(() => {
@@ -36,10 +45,25 @@ export function KasirHistory({ transactions, branch, brand }: KasirHistoryProps)
     [todayTransactions]
   );
 
+  const txCounts = useMemo(
+    () => summarizeTransactionCounts(todayTransactions),
+    [todayTransactions]
+  );
+
   const visibleTransactions = useMemo(() => {
-    if (shiftFilter === 'ALL') return todayTransactions;
-    return todayTransactions.filter((tx) => resolveTransactionShift(tx) === shiftFilter);
-  }, [todayTransactions, shiftFilter]);
+    const byShift =
+      shiftFilter === 'ALL'
+        ? todayTransactions
+        : todayTransactions.filter((tx) => resolveTransactionShift(tx) === shiftFilter);
+    return filterTransactionsByStatus(byShift, statusFilter);
+  }, [todayTransactions, shiftFilter, statusFilter]);
+
+  const activeFilterCount = countActiveFilters([shiftFilter !== 'ALL', statusFilter !== 'ALL']);
+
+  const handleResetFilters = () => {
+    setShiftFilter('ALL');
+    setStatusFilter('ALL');
+  };
 
   return (
     <div className="space-y-5">
@@ -88,48 +112,94 @@ export function KasirHistory({ transactions, branch, brand }: KasirHistoryProps)
           <div className="mt-1.5 text-2xl xl:text-3xl font-extrabold font-mono-num text-[#222222]">
             {shiftSummary.totalCount}
           </div>
+          {txCounts.cancelledCount > 0 && (
+            <div className="mt-1 text-xs font-bold text-[#DD3010]">
+              {txCounts.cancelledCount} dibatalkan (tidak masuk omzet)
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Filter Shift */}
+      {/* Filter Shift & Status */}
       <ExpandableFilterPanel
-        title="Filter Shift"
-        ariaLabel="Filter Shift Riwayat"
+        title="Filter Riwayat"
+        ariaLabel="Filter Shift dan Status Riwayat"
         summary={buildFilterSummaryText([
           shiftFilter === 'ALL' ? 'Semua Shift' : getShiftShortLabel(shiftFilter),
+          statusFilter === 'ALL'
+            ? 'Semua Status'
+            : statusFilter === 'selesai'
+              ? 'Selesai'
+              : 'Dibatalkan',
           `${visibleTransactions.length} transaksi`,
         ])}
-        activeCount={shiftFilter !== 'ALL' ? 1 : 0}
-        onReset={() => setShiftFilter('ALL')}
+        activeCount={activeFilterCount}
+        onReset={handleResetFilters}
       >
-        <div>
-          <div className="text-xs font-bold text-neutral-600 mb-2">Pilih Shift</div>
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter Shift Riwayat">
-            <button
-              type="button"
-              onClick={() => setShiftFilter('ALL')}
-              className={`min-h-[40px] rounded-lg border-[0.4px] border-[#222222] px-4 py-1.5 text-sm font-extrabold whitespace-nowrap ${
-                shiftFilter === 'ALL'
-                  ? 'bg-[#FFEB2B] text-[#222222]'
-                  : 'bg-white text-[#222222] hover:bg-[#FFFDF5]'
-              }`}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div>
+            <div className="text-xs font-bold text-neutral-600 mb-2">Pilih Shift</div>
+            <div
+              className="flex flex-wrap items-center gap-2"
+              role="group"
+              aria-label="Filter Shift Riwayat"
             >
-              Semua Shift
-            </button>
-            {SHIFT_OPTIONS.map((opt) => (
               <button
-                key={opt.id}
                 type="button"
-                onClick={() => setShiftFilter(opt.id)}
+                onClick={() => setShiftFilter('ALL')}
                 className={`min-h-[40px] rounded-lg border-[0.4px] border-[#222222] px-4 py-1.5 text-sm font-extrabold whitespace-nowrap ${
-                  shiftFilter === opt.id
+                  shiftFilter === 'ALL'
                     ? 'bg-[#FFEB2B] text-[#222222]'
                     : 'bg-white text-[#222222] hover:bg-[#FFFDF5]'
                 }`}
               >
-                {opt.label}
+                Semua Shift
               </button>
-            ))}
+              {SHIFT_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setShiftFilter(opt.id)}
+                  className={`min-h-[40px] rounded-lg border-[0.4px] border-[#222222] px-4 py-1.5 text-sm font-extrabold whitespace-nowrap ${
+                    shiftFilter === opt.id
+                      ? 'bg-[#FFEB2B] text-[#222222]'
+                      : 'bg-white text-[#222222] hover:bg-[#FFFDF5]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-xs font-bold text-neutral-600 mb-2">Status Transaksi</div>
+            <div
+              className="flex flex-wrap items-center gap-2"
+              role="group"
+              aria-label="Filter Status Riwayat"
+            >
+              {(
+                [
+                  { id: 'ALL', label: 'Semua Status' },
+                  { id: 'selesai', label: 'Selesai' },
+                  { id: 'dibatalkan', label: 'Dibatalkan' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setStatusFilter(opt.id)}
+                  className={`min-h-[40px] rounded-lg border-[0.4px] border-[#222222] px-4 py-1.5 text-sm font-extrabold whitespace-nowrap ${
+                    statusFilter === opt.id
+                      ? 'bg-[#FFEB2B] text-[#222222]'
+                      : 'bg-white text-[#222222] hover:bg-[#FFFDF5]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </ExpandableFilterPanel>
@@ -139,7 +209,7 @@ export function KasirHistory({ transactions, branch, brand }: KasirHistoryProps)
           <h2 className="text-lg font-extrabold text-[#222222]">
             {todayTransactions.length === 0
               ? 'Belum Ada Transaksi Hari Ini'
-              : 'Belum Ada Transaksi di Shift Ini'}
+              : 'Tidak Ada Transaksi Sesuai Filter'}
           </h2>
           <p className="mt-1 text-sm text-neutral-600">
             Transaksi yang diselesaikan di kasir hari ini akan muncul secara otomatis di sini.
@@ -158,12 +228,13 @@ export function KasirHistory({ transactions, branch, brand }: KasirHistoryProps)
                   <th className="px-4 py-3 font-bold">Metode</th>
                   <th className="px-4 py-3 font-bold text-right">Total</th>
                   <th className="px-4 py-3 font-bold">Status</th>
-                  <th className="px-4 py-3 font-bold text-right">Struk</th>
+                  <th className="px-4 py-3 font-bold text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y-[0.4px] divide-neutral-200">
                 {visibleTransactions.map((tx) => {
                   const txShift = resolveTransactionShift(tx);
+                  const isCancelled = tx.status === 'dibatalkan';
                   return (
                     <tr key={tx.id} className="hover:bg-[#FFFDF5]">
                       <td className="px-4 py-3 font-mono-num font-bold whitespace-nowrap">
@@ -179,29 +250,53 @@ export function KasirHistory({ transactions, branch, brand }: KasirHistoryProps)
                       </td>
                       <td className="px-4 py-3">{tx.kasirNama}</td>
                       <td className="px-4 py-3 font-bold">{tx.metodeBayar}</td>
-                      <td className="px-4 py-3 font-mono-num text-right font-extrabold">
+                      <td
+                        className={`px-4 py-3 font-mono-num text-right whitespace-nowrap ${
+                          isCancelled
+                            ? 'line-through font-semibold text-neutral-500'
+                            : 'font-extrabold text-[#222222]'
+                        }`}
+                      >
                         {formatRupiah(tx.total)}
                       </td>
                       <td className="px-4 py-3">
                         <span
-                          className={`inline-block rounded-lg border-[0.4px] border-[#222222] px-2.5 py-0.5 text-xs font-extrabold ${
-                            tx.status === 'selesai'
+                          className={`inline-block rounded-lg border-[0.4px] border-[#222222] px-2.5 py-0.5 text-xs font-extrabold whitespace-nowrap ${
+                            !isCancelled
                               ? 'bg-[#16A34A] text-white'
                               : 'bg-[#DD3010] text-white'
                           }`}
                         >
-                          {tx.status === 'selesai' ? 'Selesai' : 'Dibatalkan'}
+                          {!isCancelled ? 'Selesai' : 'Dibatalkan'}
                         </span>
+                        {isCancelled && tx.alasanBatal && (
+                          <div className="mt-1 text-xs text-[#DD3010] font-semibold">
+                            {tx.alasanBatal}
+                            {tx.dibatalkanOleh ? ` · Oleh: ${tx.dibatalkanOleh}` : ''}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedTx(tx)}
-                          className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-1.5 text-xs font-bold hover:bg-[#FFEB2B]"
-                        >
-                          <Receipt className="h-4 w-4" />
-                          <span>Lihat Struk</span>
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTx(tx)}
+                            className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-1 text-xs font-bold hover:bg-[#FFEB2B] whitespace-nowrap shrink-0"
+                          >
+                            <Receipt className="h-3.5 w-3.5" />
+                            <span>Struk</span>
+                          </button>
+                          {!isCancelled && (
+                            <button
+                              type="button"
+                              onClick={() => setCancelTarget(tx)}
+                              className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border-[0.4px] border-[#222222] bg-[#DD3010] px-3 py-1 text-xs font-bold text-white hover:bg-[#b8260b] whitespace-nowrap shrink-0"
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                              <span>Batalkan</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -211,6 +306,12 @@ export function KasirHistory({ transactions, branch, brand }: KasirHistoryProps)
           </div>
         </div>
       )}
+
+      <CancelTransactionModal
+        transaction={cancelTarget}
+        actor={kasir}
+        onClose={() => setCancelTarget(null)}
+      />
 
       <ReceiptModal
         transaction={selectedTx}

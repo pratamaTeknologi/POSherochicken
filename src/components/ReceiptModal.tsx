@@ -147,13 +147,18 @@ export function ReceiptModal({
         )}
         {transaction.status === 'dibatalkan' && (
           <div
-            className={`mt-2 rounded border-[0.4px] px-2 py-1 text-center font-extrabold ${
+            className={`mt-2 rounded border-[0.4px] px-2.5 py-1.5 text-center font-extrabold ${
               forPrint
                 ? 'border-black bg-white text-black'
                 : 'border-[#222222] bg-[#DD3010] text-white'
             }`}
           >
-            DIBATALKAN: {transaction.alasanBatal || '-'}
+            <div>DIBATALKAN: {transaction.alasanBatal || '-'}</div>
+            {transaction.dibatalkanOleh && (
+              <div className="text-[11px] font-semibold opacity-95">
+                Oleh: {transaction.dibatalkanOleh}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -190,8 +195,16 @@ export function ReceiptModal({
 
       <div className="py-3 space-y-1.5 text-sm">
         <div className="flex justify-between font-extrabold text-base">
-          <span>TOTAL</span>
-          <span className="font-mono-num">{formatRupiah(transaction.total)}</span>
+          <span>{transaction.status === 'dibatalkan' ? 'TOTAL (DIBATALKAN)' : 'TOTAL'}</span>
+          <span
+            className={`font-mono-num ${
+              transaction.status === 'dibatalkan' && !forPrint
+                ? 'line-through text-neutral-500'
+                : ''
+            }`}
+          >
+            {formatRupiah(transaction.total)}
+          </span>
         </div>
         <div className="flex justify-between text-xs">
           <span>Metode Bayar</span>

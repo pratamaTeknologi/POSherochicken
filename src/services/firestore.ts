@@ -42,6 +42,7 @@ import {
   hashKasirPin,
   isValidKasirPin,
 } from '../utils/pinAuth';
+import { canActorCancelTransaction, validateCancelReason } from '../utils/transactionCancel';
 import { INITIAL_ADMIN_SEED } from '../firebase/seedConfig';
 import type {
   AccountStatus,
@@ -1464,24 +1465,34 @@ export async function createPosTransaction(params: {
 export async function cancelTransaction(
   tx: Transaction,
   alasanBatal: string,
-  adminUser: AppUser
+  actor: AppUser
 ): Promise<void> {
-  const cleanReason = alasanBatal.trim();
-  if (!cleanReason) throw new Error('Alasan pembatalan wajib diisi.');
+  const permission = canActorCancelTransaction(tx, actor);
+  if (!permission.allowed) {
+    throw new Error(permission.error ?? 'Tidak diizinkan membatalkan transaksi.');
+  }
+
+  const reasonCheck = validateCancelReason(alasanBatal);
+  if (!reasonCheck.valid) {
+    throw new Error(reasonCheck.error ?? 'Alasan pembatalan wajib diisi.');
+  }
+
+  const cleanReason = reasonCheck.cleanReason;
+  const actorRoleLabel = actor.role === 'admin' ? 'Admin' : 'Kasir';
 
   try {
     await updateDoc(doc(db, 'transactions', tx.id), {
       status: 'dibatalkan',
       alasanBatal: cleanReason,
-      dibatalkanOleh: adminUser.nama,
+      dibatalkanOleh: actor.nama,
       dibatalkanAt: serverTimestamp(),
     });
     await writeAuditLog({
       aksi: 'Batalkan Transaksi',
-      oleh: adminUser.nama,
-      olehId: adminUser.uid,
+      oleh: actor.nama,
+      olehId: actor.uid,
       branchId: tx.branchId,
-      detail: `Membatalkan transaksi ${tx.nomorTransaksi} (Rp ${tx.total}) - Alasan: ${cleanReason}`,
+      detail: `${actorRoleLabel} ${actor.nama} membatalkan transaksi ${tx.nomorTransaksi} (Rp ${tx.total}) - Alasan: ${cleanReason}`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `transactions/${tx.id}`);

@@ -6,6 +6,7 @@ import type { AppUser, BrandSettings, ShiftId } from '../types/index';
 import { isValidKasirPin, KASIR_PIN_LENGTH, sanitizePinInput } from '../utils/pinAuth';
 import { getDefaultShiftForDate, SHIFT_OPTIONS } from '../utils/shift';
 import { BrandLogo } from './BrandLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface LoginPageProps {
   brand: BrandSettings;
@@ -114,6 +115,7 @@ export function LoginPage({
           {brand.tagline && (
             <p className="mt-1 text-sm font-medium text-neutral-700">{brand.tagline}</p>
           )}
+          <PWAInstallButton variant="light" className="mt-3" />
         </div>
 
         {/* Role Selector Tabs */}
