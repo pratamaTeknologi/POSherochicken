@@ -76,6 +76,24 @@ export function loadKasirShiftPreference(uid: string, fallbackDate: Date = new D
   return getDefaultShiftForDate(fallbackDate);
 }
 
+export function clearAllKasirShiftPreferences(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith(SHIFT_STORAGE_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 /**
  * Resolves the shift of a transaction: prefers explicit tx.shift, falling back to
  * WIB timestamp hour inference for legacy transactions created before shift tracking.

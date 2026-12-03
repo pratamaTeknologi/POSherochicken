@@ -8,7 +8,13 @@ import {
   isTimestampInWIBDateRange,
   type DatePreset,
 } from '../../utils/format';
+import {
+  buildFilterSummaryText,
+  formatFilterDateRangeSummary,
+  getDatePresetLabel,
+} from '../../utils/filterUi';
 import { DatePresetSelector } from '../DatePresetSelector';
+import { ExpandableFilterPanel } from '../ExpandableFilterPanel';
 
 interface AuditLogPageProps {
   logs: AuditLog[];
@@ -41,15 +47,23 @@ export function AuditLogPage({ logs, branches }: AuditLogPageProps) {
   return (
     <div className="space-y-5">
       {/* Date Filter Bar */}
-      <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-4 space-y-4 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <DatePresetSelector value={preset} onChange={handleSelectPreset} />
-          <div className="text-xs font-bold text-neutral-600">
+      <ExpandableFilterPanel
+        title="Filter Log"
+        ariaLabel="Filter Log Aktivitas"
+        summary={buildFilterSummaryText([
+          getDatePresetLabel(preset),
+          formatFilterDateRangeSummary(startDate, endDate),
+        ])}
+        activeCount={preset !== 'month' ? 1 : 0}
+        onReset={() => handleSelectPreset('month')}
+        headerActions={
+          <div className="text-xs font-bold text-neutral-600 px-1">
             Menampilkan {filteredLogs.length} aktivitas
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        }
+        quickSlot={<DatePresetSelector value={preset} onChange={handleSelectPreset} />}
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label htmlFor="log-filter-start" className="block text-xs font-bold text-neutral-600 mb-1">
               Dari Tanggal (WIB)
@@ -82,7 +96,7 @@ export function AuditLogPage({ logs, branches }: AuditLogPageProps) {
             />
           </div>
         </div>
-      </div>
+      </ExpandableFilterPanel>
 
       {filteredLogs.length === 0 ? (
         <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-10 text-center shadow-[0_2px_8px_rgba(34,34,34,0.08)]">

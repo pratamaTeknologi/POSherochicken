@@ -13,14 +13,19 @@ import { Download } from 'lucide-react';
 import type { Branch, Expense, Transaction } from '../../types/index';
 import {
   formatRupiah,
-  getLastNDaysWIB,
-  getWIBISODate,
-  getWIBMonthStartISO,
+  getWIBDatePresetRange,
+  type DatePreset,
 } from '../../utils/format';
+import {
+  buildFilterSummaryText,
+  countActiveFilters,
+  formatFilterDateRangeSummary,
+  getDatePresetLabel,
+} from '../../utils/filterUi';
 import { exportProfitLossToExcel } from '../../utils/excel';
 import { computeProfitLossStats } from '../../utils/pos';
-
-type DatePreset = 'today' | '7days' | 'month' | 'custom';
+import { DatePresetSelector } from '../DatePresetSelector';
+import { ExpandableFilterPanel } from '../ExpandableFilterPanel';
 
 interface ProfitLossReportProps {
   transactions: Transaction[];
@@ -33,27 +38,19 @@ export function ProfitLossReport({
   expenses,
   branches,
 }: ProfitLossReportProps) {
-  const todayIso = getWIBISODate(new Date());
-  const monthStartIso = getWIBMonthStartISO(new Date());
+  const initialRange = getWIBDatePresetRange('month');
 
   const [branchFilter, setBranchFilter] = useState<string>('ALL');
   const [preset, setPreset] = useState<DatePreset>('month');
-  const [startDate, setStartDate] = useState<string>(monthStartIso);
-  const [endDate, setEndDate] = useState<string>(todayIso);
+  const [startDate, setStartDate] = useState<string>(initialRange.startDate);
+  const [endDate, setEndDate] = useState<string>(initialRange.endDate);
 
   const handleSelectPreset = (next: DatePreset) => {
     setPreset(next);
-    const now = new Date();
-    const today = getWIBISODate(now);
-    if (next === 'today') {
-      setStartDate(today);
-      setEndDate(today);
-    } else if (next === '7days') {
-      setStartDate(getLastNDaysWIB(7, now)[0]?.isoDate ?? today);
-      setEndDate(today);
-    } else if (next === 'month') {
-      setStartDate(getWIBMonthStartISO(now));
-      setEndDate(today);
+    if (next !== 'custom') {
+      const range = getWIBDatePresetRange(next);
+      setStartDate(range.startDate);
+      setEndDate(range.endDate);
     }
   };
 
@@ -88,35 +85,35 @@ export function ProfitLossReport({
 
   const hasDailyActivity = stats.dailySeries.some((d) => d.omzet > 0 || d.pengeluaran > 0);
 
+  const selectedBranchName =
+    branchFilter === 'ALL'
+      ? 'Semua Cabang'
+      : (branches.find((b) => b.id === branchFilter)?.nama ?? 'Cabang Dipilih');
+
+  const activeFilterCount = countActiveFilters([
+    preset !== 'month',
+    branchFilter !== 'ALL',
+  ]);
+
+  const handleResetFilters = () => {
+    setBranchFilter('ALL');
+    handleSelectPreset('month');
+  };
+
   return (
     <div className="space-y-6">
       {/* Filter Card */}
-      <section className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-4 space-y-4 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Pilih Rentang Tanggal">
-            {(
-              [
-                { id: 'today', label: 'Hari Ini' },
-                { id: '7days', label: '7 Hari' },
-                { id: 'month', label: 'Bulan Ini' },
-                { id: 'custom', label: 'Pilih Sendiri' },
-              ] as Array<{ id: DatePreset; label: string }>
-            ).map((btn) => (
-              <button
-                key={btn.id}
-                type="button"
-                onClick={() => handleSelectPreset(btn.id)}
-                className={`min-h-[40px] rounded-lg border-[0.4px] border-[#222222] px-3.5 py-1.5 text-sm font-extrabold whitespace-nowrap ${
-                  preset === btn.id
-                    ? 'bg-[#FFEB2B] text-[#222222]'
-                    : 'bg-white text-[#222222] hover:bg-[#FFFDF5]'
-                }`}
-              >
-                {btn.label}
-              </button>
-            ))}
-          </div>
-
+      <ExpandableFilterPanel
+        title="Filter Laba Rugi"
+        ariaLabel="Filter Laporan Laba Rugi"
+        summary={buildFilterSummaryText([
+          getDatePresetLabel(preset),
+          selectedBranchName,
+          formatFilterDateRangeSummary(startDate, endDate),
+        ])}
+        activeCount={activeFilterCount}
+        onReset={handleResetFilters}
+        headerActions={
           <button
             type="button"
             onClick={handleExportExcel}
@@ -125,9 +122,10 @@ export function ProfitLossReport({
             <Download className="h-4 w-4" />
             <span>Export Excel</span>
           </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        }
+        quickSlot={<DatePresetSelector value={preset} onChange={handleSelectPreset} />}
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label htmlFor="pl-branch" className="block text-xs font-bold text-neutral-600 mb-1">
               Cabang
@@ -179,7 +177,7 @@ export function ProfitLossReport({
             />
           </div>
         </div>
-      </section>
+      </ExpandableFilterPanel>
 
       {/* Summary KPI Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-4" aria-label="Ringkasan Laba Rugi">

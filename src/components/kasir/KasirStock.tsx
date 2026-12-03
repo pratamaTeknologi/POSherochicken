@@ -1,9 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Pencil, Plus, X } from 'lucide-react';
 import { getFirebaseErrorMessage } from '../../firebase/config';
 import { saveStockItem } from '../../services/firestore';
 import type { AppUser, Branch, StockItem, StockStatus } from '../../types/index';
 import { formatDateTimeWIB } from '../../utils/format';
+import { buildFilterSummaryText } from '../../utils/filterUi';
+import { ExpandableFilterPanel } from '../ExpandableFilterPanel';
 
 interface KasirStockProps {
   stocks: StockItem[];
@@ -18,7 +20,16 @@ const STATUS_STYLE: Record<StockStatus, { label: string; badgeClass: string }> =
 };
 
 export function KasirStock({ stocks, branch, kasir }: KasirStockProps) {
-  const branchStocks = stocks.filter((s) => s.branchId === branch.id);
+  const branchStocks = useMemo(
+    () => stocks.filter((s) => s.branchId === branch.id),
+    [stocks, branch.id]
+  );
+  const [statusFilter, setStatusFilter] = useState<'ALL' | StockStatus>('ALL');
+
+  const filteredStocks = useMemo(() => {
+    if (statusFilter === 'ALL') return branchStocks;
+    return branchStocks.filter((s) => s.status === statusFilter);
+  }, [branchStocks, statusFilter]);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<StockItem | null>(null);
@@ -107,6 +118,39 @@ export function KasirStock({ stocks, branch, kasir }: KasirStockProps) {
         </button>
       </div>
 
+      {branchStocks.length > 0 && (
+        <ExpandableFilterPanel
+          title="Filter Stok"
+          ariaLabel="Filter Status Stok Cabang"
+          summary={buildFilterSummaryText([
+            statusFilter === 'ALL' ? 'Semua Status' : STATUS_STYLE[statusFilter].label,
+            `${filteredStocks.length} bahan`,
+          ])}
+          activeCount={statusFilter !== 'ALL' ? 1 : 0}
+          onReset={() => setStatusFilter('ALL')}
+        >
+          <div>
+            <div className="text-xs font-bold text-neutral-600 mb-2">Status Stok</div>
+            <div className="flex flex-wrap gap-2">
+              {(['ALL', 'habis', 'menipis', 'aman'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`min-h-[40px] rounded-lg border-[0.4px] border-[#222222] px-4 py-1.5 text-sm font-bold whitespace-nowrap ${
+                    statusFilter === st
+                      ? 'bg-[#FFEB2B] text-[#222222]'
+                      : 'bg-white text-[#222222] hover:bg-[#FFFDF5]'
+                  }`}
+                >
+                  {st === 'ALL' ? 'Semua Status' : STATUS_STYLE[st].label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </ExpandableFilterPanel>
+      )}
+
       {branchStocks.length === 0 ? (
         <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-10 text-center shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
           <h2 className="text-lg font-extrabold text-[#222222]">Belum Ada Data Stok</h2>
@@ -122,9 +166,16 @@ export function KasirStock({ stocks, branch, kasir }: KasirStockProps) {
             <span>Tambah Bahan Baku</span>
           </button>
         </div>
+      ) : filteredStocks.length === 0 ? (
+        <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-10 text-center shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
+          <h2 className="text-lg font-extrabold text-[#222222]">Tidak ada bahan dengan status ini</h2>
+          <p className="mt-1 text-sm text-neutral-600">
+            Ubah atau reset filter status untuk melihat seluruh bahan baku cabang.
+          </p>
+        </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {branchStocks.map((item) => {
+          {filteredStocks.map((item) => {
             const st = STATUS_STYLE[item.status];
             return (
               <div

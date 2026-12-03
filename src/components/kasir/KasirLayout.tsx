@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
-import { History, LogOut, Package, ShoppingBag, Wallet } from 'lucide-react';
+import { CalendarCheck, ClipboardCheck, History, LogOut, Package, ShoppingBag, Wallet } from 'lucide-react';
 import type { AppUser, Branch, BrandSettings, ShiftId } from '../../types/index';
 import { getShiftLabel } from '../../utils/shift';
 import { BrandLogo } from '../BrandLogo';
 import { HeaderClock } from '../HeaderClock';
 
-export type KasirTab = 'pos' | 'history' | 'expenses' | 'stock';
+export type KasirTab = 'pos' | 'history' | 'expenses' | 'stock' | 'attendance' | 'cleanliness';
 
 interface KasirLayoutProps {
   activeTab: KasirTab;
@@ -97,6 +97,30 @@ export function KasirLayout({
               >
                 <Package className="h-4 w-4" />
                 <span>Stok</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectTab('attendance')}
+                className={`min-h-[44px] inline-flex items-center gap-2 rounded-lg border-[0.4px] px-4 py-2 text-sm font-extrabold whitespace-nowrap ${
+                  activeTab === 'attendance'
+                    ? 'border-[#FFEB2B] bg-[#FFEB2B] text-[#222222]'
+                    : 'border-neutral-600 bg-neutral-800 text-white hover:bg-neutral-700'
+                }`}
+              >
+                <CalendarCheck className="h-4 w-4" />
+                <span>Absensi</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectTab('cleanliness')}
+                className={`min-h-[44px] inline-flex items-center gap-2 rounded-lg border-[0.4px] px-4 py-2 text-sm font-extrabold whitespace-nowrap ${
+                  activeTab === 'cleanliness'
+                    ? 'border-[#FFEB2B] bg-[#FFEB2B] text-[#222222]'
+                    : 'border-neutral-600 bg-neutral-800 text-white hover:bg-neutral-700'
+                }`}
+              >
+                <ClipboardCheck className="h-4 w-4" />
+                <span>Kebersihan</span>
               </button>
             </>
           )}

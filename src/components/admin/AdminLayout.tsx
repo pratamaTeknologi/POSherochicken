@@ -6,6 +6,7 @@ import {
   CalendarCheck,
   ChevronDown,
   ChevronRight,
+  ClipboardCheck,
   ClipboardList,
   HelpCircle,
   KeyRound,
@@ -30,6 +31,7 @@ export type AdminTab =
   | 'branches'
   | 'employees'
   | 'attendance'
+  | 'cleanliness'
   | 'expenses'
   | 'reports'
   | 'profitloss'
@@ -73,11 +75,11 @@ export function AdminLayout({
 }: AdminLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [employeeMenuOpen, setEmployeeMenuOpen] = useState(
-    activeTab === 'employees' || activeTab === 'attendance'
+    activeTab === 'employees' || activeTab === 'attendance' || activeTab === 'cleanliness'
   );
 
   useEffect(() => {
-    if (activeTab === 'employees' || activeTab === 'attendance') {
+    if (activeTab === 'employees' || activeTab === 'attendance' || activeTab === 'cleanliness') {
       setEmployeeMenuOpen(true);
     }
   }, [activeTab]);
@@ -85,7 +87,9 @@ export function AdminLayout({
   const currentTitle =
     activeTab === 'attendance'
       ? 'Absensi'
-      : (NAV_ITEMS.find((n) => n.id === activeTab)?.label ?? 'Dashboard');
+      : activeTab === 'cleanliness'
+        ? 'Absensi Kebersihan'
+        : (NAV_ITEMS.find((n) => n.id === activeTab)?.label ?? 'Dashboard');
 
   const handleNavClick = (tab: AdminTab) => {
     onSelectTab(tab);
@@ -96,7 +100,8 @@ export function AdminLayout({
     NAV_ITEMS.map((item) => {
       const Icon = item.icon;
       if (item.id === 'employees') {
-        const groupActive = activeTab === 'employees' || activeTab === 'attendance';
+        const groupActive =
+          activeTab === 'employees' || activeTab === 'attendance' || activeTab === 'cleanliness';
         return (
           <div key={item.id}>
             <button
@@ -144,6 +149,18 @@ export function AdminLayout({
                 >
                   <CalendarCheck className="h-4 w-4 shrink-0" />
                   <span>Absensi</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleNavClick('cleanliness')}
+                  className={`w-full min-h-[38px] flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-bold text-left whitespace-nowrap ${
+                    activeTab === 'cleanliness'
+                      ? 'bg-[#FFEB2B] text-[#222222] border-[0.4px] border-[#FFEB2B]'
+                      : 'text-neutral-200 hover:bg-neutral-800 border-[0.4px] border-transparent'
+                  }`}
+                >
+                  <ClipboardCheck className="h-4 w-4 shrink-0" />
+                  <span>Absensi Kebersihan</span>
                 </button>
               </div>
             )}

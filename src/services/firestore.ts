@@ -46,10 +46,16 @@ import { INITIAL_ADMIN_SEED } from '../firebase/seedConfig';
 import type {
   AccountStatus,
   AppUser,
+  AttendanceApprovalStatus,
+  AttendanceRecord,
+  AttendanceType,
   AuditLog,
   Branch,
   BranchStatus,
   BrandSettings,
+  CleanlinessArea,
+  CleanlinessAttendanceRecord,
+  CleanlinessReviewStatus,
   Expense,
   ExpenseCategory,
   ExpensePaymentMethod,
@@ -65,10 +71,31 @@ import type {
   UserRole,
 } from '../types/index';
 import type { CompressedImageResult } from '../utils/compressImage';
-import { getShiftLabel, saveKasirShiftPreference } from '../utils/shift';
+import {
+  clearAllKasirShiftPreferences,
+  getShiftLabel,
+  saveKasirShiftPreference,
+} from '../utils/shift';
+import {
+  buildAttendanceDocId,
+  getAttendanceTypeLabel,
+  sortAttendanceRecordsDesc,
+} from '../utils/attendance';
+import {
+  getCleanlinessAreaLabel,
+  sortCleanlinessRecordsDesc,
+} from '../utils/cleanliness';
+import {
+  chunkArray,
+  EMPTY_OPERATIONAL_RESET_COUNTS,
+  getTotalOperationalResetCount,
+  shouldDeleteUserOnOperationalReset,
+  type OperationalResetCounts,
+} from '../utils/dataReset';
 import {
   formatTransactionNumber,
   getWIBDateKey,
+  getWIBISODate,
   sanitizeBranchCode,
   toDate,
   wibIsoDateToDate,
@@ -450,6 +477,129 @@ export async function cleanupLegacyKasirAccounts(adminUser: AppUser): Promise<nu
   }
 }
 
+export interface OperationalResetResult {
+  ran: boolean;
+  counts: OperationalResetCounts;
+  totalDeleted: number;
+}
+
+/**
+ * Deletes all operational Firestore data (branches, non-admin/kasir users,
+ * transactions, counters, stocks, expenses, images, auditLogs) while keeping
+ * admin accounts, menus, settings/brand, and settings/init intact.
+ */
+export async function resetOperationalData(
+  actor: AppUser,
+  options?: { onlyIfNotYetReset?: boolean }
+): Promise<OperationalResetResult> {
+  if (actor.role !== 'admin') {
+    throw new Error('Hanya Admin yang dapat mereset data operasional.');
+  }
+
+  const initRef = doc(db, 'settings', 'init');
+  const initSnap = await getDoc(initRef);
+  const initData = initSnap.exists() ? (initSnap.data() as Partial<InitSettings>) : null;
+
+  if (options?.onlyIfNotYetReset && initData?.operationalDataResetV1) {
+    return {
+      ran: false,
+      counts: { ...EMPTY_OPERATIONAL_RESET_COUNTS },
+      totalDeleted: 0,
+    };
+  }
+
+  try {
+    const [
+      usersSnap,
+      branchesSnap,
+      transactionsSnap,
+      countersSnap,
+      stocksSnap,
+      expensesSnap,
+      attendancesSnap,
+      cleanlinessSnap,
+      imagesSnap,
+      auditLogsSnap,
+    ] = await Promise.all([
+      getDocs(collection(db, 'users')),
+      getDocs(collection(db, 'branches')),
+      getDocs(collection(db, 'transactions')),
+      getDocs(collection(db, 'counters')),
+      getDocs(collection(db, 'stocks')),
+      getDocs(collection(db, 'expenses')),
+      getDocs(collection(db, 'attendances')),
+      getDocs(collection(db, 'cleanlinessAttendances')),
+      getDocs(collection(db, 'images')),
+      getDocs(collection(db, 'auditLogs')),
+    ]);
+
+    const nonAdminUserRefs = usersSnap.docs
+      .filter((d) =>
+        shouldDeleteUserOnOperationalReset(
+          { uid: d.id, role: String((d.data() as Partial<AppUser>).role ?? '') },
+          actor.uid
+        )
+      )
+      .map((d) => d.ref);
+
+    const refsToDelete = [
+      ...branchesSnap.docs.map((d) => d.ref),
+      ...nonAdminUserRefs,
+      ...transactionsSnap.docs.map((d) => d.ref),
+      ...countersSnap.docs.map((d) => d.ref),
+      ...stocksSnap.docs.map((d) => d.ref),
+      ...expensesSnap.docs.map((d) => d.ref),
+      ...attendancesSnap.docs.map((d) => d.ref),
+      ...cleanlinessSnap.docs.map((d) => d.ref),
+      ...imagesSnap.docs.map((d) => d.ref),
+      ...auditLogsSnap.docs.map((d) => d.ref),
+    ];
+
+    for (const chunk of chunkArray(refsToDelete, 400)) {
+      const batch = writeBatch(db);
+      for (const ref of chunk) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+
+    notaImageCache.clear();
+    clearAllKasirShiftPreferences();
+
+    await setDoc(
+      initRef,
+      {
+        adminSeeded: initData?.adminSeeded ?? true,
+        firstLoginDone: initData?.firstLoginDone ?? true,
+        legacyKasirCleared: true,
+        operationalDataResetV1: true,
+      },
+      { merge: true }
+    );
+
+    const counts: OperationalResetCounts = {
+      branches: branchesSnap.size,
+      kasirUsers: nonAdminUserRefs.length,
+      transactions: transactionsSnap.size,
+      counters: countersSnap.size,
+      stocks: stocksSnap.size,
+      expenses: expensesSnap.size,
+      attendances: attendancesSnap.size,
+      cleanlinessAttendances: cleanlinessSnap.size,
+      images: imagesSnap.size,
+      auditLogs: auditLogsSnap.size,
+    };
+
+    return {
+      ran: true,
+      counts,
+      totalDeleted: getTotalOperationalResetCount(counts),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, 'operational-reset');
+  }
+}
+
 export async function changeUserPassword(
   oldPassword: string,
   newPassword: string,
@@ -719,6 +869,62 @@ export function subscribeExpenses(
         return cB - cA;
       });
       onData(list);
+    },
+    (err) => {
+      if (onError) onError(new Error(getFirebaseErrorMessage(err)));
+    }
+  );
+}
+
+export function subscribeAttendances(
+  user: AppUser,
+  onData: (attendances: AttendanceRecord[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q =
+    user.role === 'admin'
+      ? query(collection(db, 'attendances'), orderBy('createdAt', 'desc'))
+      : query(
+          collection(db, 'attendances'),
+          where('branchId', '==', user.branchId || '__none__')
+        );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({
+        ...(d.data() as Omit<AttendanceRecord, 'id'>),
+        id: d.id,
+      }));
+      onData(sortAttendanceRecordsDesc(list));
+    },
+    (err) => {
+      if (onError) onError(new Error(getFirebaseErrorMessage(err)));
+    }
+  );
+}
+
+export function subscribeCleanlinessAttendances(
+  user: AppUser,
+  onData: (records: CleanlinessAttendanceRecord[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q =
+    user.role === 'admin'
+      ? query(collection(db, 'cleanlinessAttendances'), orderBy('createdAt', 'desc'))
+      : query(
+          collection(db, 'cleanlinessAttendances'),
+          where('branchId', '==', user.branchId || '__none__')
+        );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({
+        ...(d.data() as Omit<CleanlinessAttendanceRecord, 'id'>),
+        id: d.id,
+      }));
+      onData(sortCleanlinessRecordsDesc(list));
     },
     (err) => {
       if (onError) onError(new Error(getFirebaseErrorMessage(err)));
@@ -1566,4 +1772,399 @@ export async function cancelExpense(
     handleFirestoreError(err, OperationType.UPDATE, `expenses/${expense.id}`);
   }
 }
+
+export const getAttendancePhoto = getNotaImage;
+
+export async function submitAttendanceCheckIn(params: {
+  branch: Branch;
+  kasir: AppUser;
+  shift: ShiftId;
+  photo: CompressedImageResult;
+}): Promise<void> {
+  const { branch, kasir, shift, photo } = params;
+  const now = new Date();
+  const docId = buildAttendanceDocId(kasir.uid, now);
+  const tanggalWib = getWIBISODate(now);
+  const attendanceRef = doc(db, 'attendances', docId);
+  const imageRef = doc(collection(db, 'images'));
+
+  const existingSnap = await getDoc(attendanceRef);
+  if (existingSnap.exists()) {
+    throw new Error('Anda sudah mencatat absensi atau ijin untuk hari ini.');
+  }
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(imageRef, {
+      data: photo.dataUrl,
+      tipe: 'absen',
+      branchId: branch.id,
+      dibuatOleh: kasir.uid,
+      ukuranAsli: photo.ukuranAsli,
+      ukuranAkhir: photo.ukuranAkhir,
+      createdAt: serverTimestamp(),
+    });
+    batch.set(attendanceRef, {
+      id: docId,
+      branchId: branch.id,
+      branchNama: branch.nama,
+      kasirId: kasir.uid,
+      kasirNama: kasir.nama,
+      shift,
+      tanggalWib,
+      tipe: 'hadir',
+      jamMasuk: serverTimestamp(),
+      fotoMasukId: imageRef.id,
+      statusPersetujuan: 'otomatis',
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    notaImageCache.set(imageRef.id, {
+      id: imageRef.id,
+      data: photo.dataUrl,
+      tipe: 'absen',
+      branchId: branch.id,
+      dibuatOleh: kasir.uid,
+      ukuranAsli: photo.ukuranAsli,
+      ukuranAkhir: photo.ukuranAkhir,
+    });
+
+    await writeAuditLog({
+      aksi: 'Absen Masuk',
+      oleh: kasir.nama,
+      olehId: kasir.uid,
+      branchId: branch.id,
+      detail: `${kasir.nama} absen masuk (${getShiftLabel(shift)}) pada ${tanggalWib}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `attendances/${docId}`);
+  }
+}
+
+export async function submitAttendanceCheckOut(params: {
+  existingRecord: AttendanceRecord;
+  branch: Branch;
+  kasir: AppUser;
+  photo: CompressedImageResult;
+}): Promise<void> {
+  const { existingRecord, branch, kasir, photo } = params;
+  if (existingRecord.tipe !== 'hadir') {
+    throw new Error('Absen pulang hanya berlaku untuk status hadir.');
+  }
+  if (existingRecord.jamPulang) {
+    throw new Error('Anda sudah mencatat absen pulang hari ini.');
+  }
+
+  const attendanceRef = doc(db, 'attendances', existingRecord.id);
+  const imageRef = doc(collection(db, 'images'));
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(imageRef, {
+      data: photo.dataUrl,
+      tipe: 'absen',
+      branchId: branch.id,
+      dibuatOleh: kasir.uid,
+      ukuranAsli: photo.ukuranAsli,
+      ukuranAkhir: photo.ukuranAkhir,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(attendanceRef, {
+      jamPulang: serverTimestamp(),
+      fotoPulangId: imageRef.id,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    notaImageCache.set(imageRef.id, {
+      id: imageRef.id,
+      data: photo.dataUrl,
+      tipe: 'absen',
+      branchId: branch.id,
+      dibuatOleh: kasir.uid,
+      ukuranAsli: photo.ukuranAsli,
+      ukuranAkhir: photo.ukuranAkhir,
+    });
+
+    await writeAuditLog({
+      aksi: 'Absen Pulang',
+      oleh: kasir.nama,
+      olehId: kasir.uid,
+      branchId: branch.id,
+      detail: `${kasir.nama} absen pulang (${getShiftLabel(existingRecord.shift)}) pada ${existingRecord.tanggalWib}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `attendances/${existingRecord.id}`);
+  }
+}
+
+export async function submitAttendanceLeave(params: {
+  branch: Branch;
+  kasir: AppUser;
+  shift: ShiftId;
+  tipe: Exclude<AttendanceType, 'hadir'>;
+  alasan: string;
+  photo: CompressedImageResult;
+}): Promise<void> {
+  const { branch, kasir, shift, tipe, alasan, photo } = params;
+  const cleanReason = alasan.trim();
+  if (!cleanReason) {
+    throw new Error('Alasan atau keterangan ijin wajib diisi.');
+  }
+  if (cleanReason.length > 300) {
+    throw new Error('Alasan ijin maksimal 300 karakter.');
+  }
+
+  const now = new Date();
+  const docId = buildAttendanceDocId(kasir.uid, now);
+  const tanggalWib = getWIBISODate(now);
+  const attendanceRef = doc(db, 'attendances', docId);
+  const imageRef = doc(collection(db, 'images'));
+
+  const existingSnap = await getDoc(attendanceRef);
+  if (existingSnap.exists()) {
+    throw new Error('Anda sudah mencatat absensi atau mengajukan ijin untuk hari ini.');
+  }
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(imageRef, {
+      data: photo.dataUrl,
+      tipe: 'absen',
+      branchId: branch.id,
+      dibuatOleh: kasir.uid,
+      ukuranAsli: photo.ukuranAsli,
+      ukuranAkhir: photo.ukuranAkhir,
+      createdAt: serverTimestamp(),
+    });
+    batch.set(attendanceRef, {
+      id: docId,
+      branchId: branch.id,
+      branchNama: branch.nama,
+      kasirId: kasir.uid,
+      kasirNama: kasir.nama,
+      shift,
+      tanggalWib,
+      tipe,
+      fotoIjinId: imageRef.id,
+      alasanIjin: cleanReason,
+      statusPersetujuan: 'menunggu',
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    notaImageCache.set(imageRef.id, {
+      id: imageRef.id,
+      data: photo.dataUrl,
+      tipe: 'absen',
+      branchId: branch.id,
+      dibuatOleh: kasir.uid,
+      ukuranAsli: photo.ukuranAsli,
+      ukuranAkhir: photo.ukuranAkhir,
+    });
+
+    const tipeLabel = getAttendanceTypeLabel(tipe);
+    await writeAuditLog({
+      aksi: `Ajukan ${tipeLabel}`,
+      oleh: kasir.nama,
+      olehId: kasir.uid,
+      branchId: branch.id,
+      detail: `${kasir.nama} mengajukan ${tipeLabel} (${getShiftLabel(shift)}) - ${cleanReason}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `attendances/${docId}`);
+  }
+}
+
+export async function reviewAttendanceLeave(params: {
+  record: AttendanceRecord;
+  decision: Extract<AttendanceApprovalStatus, 'disetujui' | 'ditolak'>;
+  catatanAdmin?: string;
+  actor: AppUser;
+}): Promise<void> {
+  const { record, decision, catatanAdmin, actor } = params;
+  if (actor.role !== 'admin') {
+    throw new Error('Hanya Admin yang dapat meninjau pengajuan ijin.');
+  }
+  if (record.tipe === 'hadir') {
+    throw new Error('Persetujuan hanya berlaku untuk pengajuan ijin.');
+  }
+  if (record.statusPersetujuan !== 'menunggu') {
+    throw new Error('Pengajuan ijin ini sudah ditinjau sebelumnya.');
+  }
+
+  const cleanNote = (catatanAdmin ?? '').trim();
+  if (cleanNote.length > 300) {
+    throw new Error('Catatan admin maksimal 300 karakter.');
+  }
+
+  try {
+    const updatePayload: Record<string, unknown> = {
+      statusPersetujuan: decision,
+      ditinjauOleh: actor.nama,
+      ditinjauOlehId: actor.uid,
+      ditinjauAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (cleanNote) {
+      updatePayload.catatanAdmin = cleanNote;
+    }
+
+    await updateDoc(doc(db, 'attendances', record.id), updatePayload);
+
+    const tipeLabel = getAttendanceTypeLabel(record.tipe);
+    await writeAuditLog({
+      aksi: decision === 'disetujui' ? 'Setujui Ijin Karyawan' : 'Tolak Ijin Karyawan',
+      oleh: actor.nama,
+      olehId: actor.uid,
+      branchId: record.branchId,
+      detail: `${decision === 'disetujui' ? 'Menyetujui' : 'Menolak'} ${tipeLabel} ${record.kasirNama} (${record.tanggalWib})${cleanNote ? ` - Catatan: ${cleanNote}` : ''}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `attendances/${record.id}`);
+  }
+}
+
+export const getCleanlinessPhoto = getNotaImage;
+
+export async function submitCleanlinessAttendance(params: {
+  branch: Branch;
+  kasir: AppUser;
+  shift: ShiftId;
+  area: CleanlinessArea;
+  areaLainnya?: string;
+  catatan?: string;
+  photo?: CompressedImageResult | null;
+}): Promise<void> {
+  const { branch, kasir, shift, area, areaLainnya, catatan, photo } = params;
+  const cleanAreaLainnya = (areaLainnya ?? '').trim();
+  const cleanCatatan = (catatan ?? '').trim();
+
+  if (area === 'lainnya' && !cleanAreaLainnya) {
+    throw new Error('Nama area kebersihan tambahan wajib diisi.');
+  }
+  if (cleanAreaLainnya.length > 80) {
+    throw new Error('Nama area tambahan maksimal 80 karakter.');
+  }
+  if (cleanCatatan.length > 300) {
+    throw new Error('Catatan kebersihan maksimal 300 karakter.');
+  }
+
+  const now = new Date();
+  const tanggalWib = getWIBISODate(now);
+  const cleanRef = doc(collection(db, 'cleanlinessAttendances'));
+
+  const payload: Record<string, unknown> = {
+    id: cleanRef.id,
+    branchId: branch.id,
+    branchNama: branch.nama,
+    kasirId: kasir.uid,
+    kasirNama: kasir.nama,
+    shift,
+    tanggalWib,
+    area,
+    statusTinjauan: 'tercatat',
+    createdAt: serverTimestamp(),
+  };
+
+  if (area === 'lainnya') {
+    payload.areaLainnya = cleanAreaLainnya;
+  }
+  if (cleanCatatan) {
+    payload.catatan = cleanCatatan;
+  }
+
+  try {
+    if (photo) {
+      const imageRef = doc(collection(db, 'images'));
+      payload.fotoId = imageRef.id;
+
+      const batch = writeBatch(db);
+      batch.set(imageRef, {
+        data: photo.dataUrl,
+        tipe: 'kebersihan',
+        branchId: branch.id,
+        dibuatOleh: kasir.uid,
+        ukuranAsli: photo.ukuranAsli,
+        ukuranAkhir: photo.ukuranAkhir,
+        createdAt: serverTimestamp(),
+      });
+      batch.set(cleanRef, payload);
+      await batch.commit();
+
+      notaImageCache.set(imageRef.id, {
+        id: imageRef.id,
+        data: photo.dataUrl,
+        tipe: 'kebersihan',
+        branchId: branch.id,
+        dibuatOleh: kasir.uid,
+        ukuranAsli: photo.ukuranAsli,
+        ukuranAkhir: photo.ukuranAkhir,
+      });
+    } else {
+      await setDoc(cleanRef, payload);
+    }
+
+    const areaLabel = getCleanlinessAreaLabel(area, cleanAreaLainnya);
+    await writeAuditLog({
+      aksi: 'Lapor Kebersihan Area',
+      oleh: kasir.nama,
+      olehId: kasir.uid,
+      branchId: branch.id,
+      detail: `${kasir.nama} mencatat absensi kebersihan area ${areaLabel} (${getShiftLabel(shift)})${photo ? ' dengan foto bukti' : ' tanpa foto'}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `cleanlinessAttendances/${cleanRef.id}`);
+  }
+}
+
+export async function reviewCleanlinessAttendance(params: {
+  record: CleanlinessAttendanceRecord;
+  status: Extract<CleanlinessReviewStatus, 'sesuai' | 'perlu_perbaikan'>;
+  catatanAdmin?: string;
+  actor: AppUser;
+}): Promise<void> {
+  const { record, status, catatanAdmin, actor } = params;
+  if (actor.role !== 'admin') {
+    throw new Error('Hanya Admin yang dapat meninjau laporan kebersihan.');
+  }
+
+  const cleanNote = (catatanAdmin ?? '').trim();
+  if (cleanNote.length > 300) {
+    throw new Error('Catatan admin maksimal 300 karakter.');
+  }
+
+  try {
+    const updatePayload: Record<string, unknown> = {
+      statusTinjauan: status,
+      ditinjauOleh: actor.nama,
+      ditinjauOlehId: actor.uid,
+      ditinjauAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (cleanNote) {
+      updatePayload.catatanAdmin = cleanNote;
+    } else if (record.catatanAdmin) {
+      updatePayload.catatanAdmin = deleteField();
+    }
+
+    await updateDoc(doc(db, 'cleanlinessAttendances', record.id), updatePayload);
+
+    const areaLabel = getCleanlinessAreaLabel(record.area, record.areaLainnya);
+    await writeAuditLog({
+      aksi: 'Tinjau Kebersihan Area',
+      oleh: actor.nama,
+      olehId: actor.uid,
+      branchId: record.branchId,
+      detail: `Menandai kebersihan ${areaLabel} (${record.kasirNama}, ${record.tanggalWib}) sebagai ${
+        status === 'sesuai' ? 'Sesuai Standar' : 'Perlu Perbaikan'
+      }${cleanNote ? ` - Catatan: ${cleanNote}` : ''}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `cleanlinessAttendances/${record.id}`);
+  }
+}
+
+
 

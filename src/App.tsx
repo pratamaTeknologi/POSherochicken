@@ -2,26 +2,31 @@ import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, getFirebaseErrorMessage, testFirestoreConnection } from './firebase/config';
 import {
-  cleanupLegacyKasirAccounts,
   ensureSeedAdmin,
   getCachedBrandSettings,
   getUserProfile,
   isAuthFlowInProgress,
   logoutUser,
+  resetOperationalData,
+  subscribeAttendances,
   subscribeAuditLogs,
   subscribeBranches,
   subscribeBrandSettings,
+  subscribeCleanlinessAttendances,
   subscribeExpenses,
   subscribeMenus,
   subscribeStocks,
   subscribeTransactions,
   subscribeUsers,
 } from './services/firestore';
+import { formatOperationalResetSummary } from './utils/dataReset';
 import type {
   AppUser,
+  AttendanceRecord,
   AuditLog,
   Branch,
   BrandSettings,
+  CleanlinessAttendanceRecord,
   Expense,
   MenuItem,
   ShiftId,
@@ -38,6 +43,7 @@ import { AttendancePage } from './components/admin/AttendancePage';
 import { AuditLogPage } from './components/admin/AuditLogPage';
 import { BranchManagement } from './components/admin/BranchManagement';
 import { BrandSettingsPage } from './components/admin/BrandSettingsPage';
+import { CleanlinessPage } from './components/admin/CleanlinessPage';
 import { EmployeeManagement } from './components/admin/EmployeeManagement';
 import { ExpenseManagement } from './components/admin/ExpenseManagement';
 import { HelpPage } from './components/admin/HelpPage';
@@ -45,6 +51,8 @@ import { MenuManagement } from './components/admin/MenuManagement';
 import { ProfitLossReport } from './components/admin/ProfitLossReport';
 import { SalesReport } from './components/admin/SalesReport';
 import { StockMonitoring } from './components/admin/StockMonitoring';
+import { KasirAttendance } from './components/kasir/KasirAttendance';
+import { KasirCleanliness } from './components/kasir/KasirCleanliness';
 import { KasirExpenses } from './components/kasir/KasirExpenses';
 import { KasirHistory } from './components/kasir/KasirHistory';
 import { KasirLayout, type KasirTab } from './components/kasir/KasirLayout';
@@ -98,16 +106,21 @@ function HeroChickenApp() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [stocks, setStocks] = useState<StockItem[]>([]);
+  const [attendances, setAttendances] = useState<AttendanceRecord[]>([]);
+  const [cleanlinessAttendances, setCleanlinessAttendances] = useState<
+    CleanlinessAttendanceRecord[]
+  >([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
 
   const [adminTab, setAdminTab] = useState<AdminTab>('dashboard');
   const [kasirTab, setKasirTab] = useState<KasirTab>('pos');
   const [kasirShift, setKasirShift] = useState<ShiftId>(() => getDefaultShiftForDate());
+  const [resetNotice, setResetNotice] = useState('');
 
   const currentUserRef = useRef<AppUser | null>(null);
   currentUserRef.current = currentUser;
   const seedingLockRef = useRef(true);
-  const legacyCleanupRanRef = useRef(false);
+  const operationalResetRanRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -185,6 +198,8 @@ function HeroChickenApp() {
       setTransactions([]);
       setExpenses([]);
       setStocks([]);
+      setAttendances([]);
+      setCleanlinessAttendances([]);
       setAuditLogs([]);
       setDataError('');
       return;
@@ -201,14 +216,24 @@ function HeroChickenApp() {
       subscribeTransactions(currentUser, setTransactions, handleErr),
       subscribeExpenses(currentUser, setExpenses, handleErr),
       subscribeStocks(currentUser, setStocks, handleErr),
+      subscribeAttendances(currentUser, setAttendances, handleErr),
+      subscribeCleanlinessAttendances(currentUser, setCleanlinessAttendances, handleErr),
     ];
 
     if (currentUser.role === 'admin') {
       unsubs.push(subscribeUsers(setUsers, handleErr));
       unsubs.push(subscribeAuditLogs(setAuditLogs, handleErr));
-      if (!legacyCleanupRanRef.current) {
-        legacyCleanupRanRef.current = true;
-        cleanupLegacyKasirAccounts(currentUser).catch(() => undefined);
+      if (!operationalResetRanRef.current) {
+        operationalResetRanRef.current = true;
+        resetOperationalData(currentUser, { onlyIfNotYetReset: true })
+          .then((res) => {
+            if (res.ran && res.totalDeleted > 0) {
+              setResetNotice(formatOperationalResetSummary(res.counts));
+            }
+          })
+          .catch((err) => {
+            setDataError(getFirebaseErrorMessage(err));
+          });
       }
     }
 
@@ -220,6 +245,7 @@ function HeroChickenApp() {
   const handleLogout = async () => {
     await logoutUser();
     setCurrentUser(null);
+    setResetNotice('');
     setAdminTab('dashboard');
     setKasirTab('pos');
   };
@@ -262,6 +288,22 @@ function HeroChickenApp() {
         brand={brand}
         onLogout={handleLogout}
       >
+        {resetNotice && (
+          <div
+            role="status"
+            className="mb-5 rounded-lg border-[0.4px] border-[#222222] bg-[#16A34A] px-4 py-3 text-sm font-bold text-white flex items-center justify-between gap-3"
+          >
+            <span>{resetNotice}</span>
+            <button
+              type="button"
+              onClick={() => setResetNotice('')}
+              className="rounded border-[0.4px] border-white px-2.5 py-1 text-xs font-extrabold shrink-0"
+            >
+              Tutup
+            </button>
+          </div>
+        )}
+
         {dataError && (
           <div
             role="alert"
@@ -297,7 +339,22 @@ function HeroChickenApp() {
             actor={currentUser}
           />
         )}
-        {adminTab === 'attendance' && <AttendancePage />}
+        {adminTab === 'attendance' && (
+          <AttendancePage
+            attendances={attendances}
+            branches={branches}
+            users={users}
+            actor={currentUser}
+          />
+        )}
+        {adminTab === 'cleanliness' && (
+          <CleanlinessPage
+            cleanlinessAttendances={cleanlinessAttendances}
+            branches={branches}
+            users={users}
+            actor={currentUser}
+          />
+        )}
         {adminTab === 'expenses' && (
           <ExpenseManagement
             expenses={expenses}
@@ -405,6 +462,22 @@ function HeroChickenApp() {
               stocks={stocks}
               branch={assignedBranch}
               kasir={currentUser}
+            />
+          )}
+          {kasirTab === 'attendance' && (
+            <KasirAttendance
+              attendances={attendances}
+              branch={assignedBranch}
+              kasir={currentUser}
+              shift={kasirShift}
+            />
+          )}
+          {kasirTab === 'cleanliness' && (
+            <KasirCleanliness
+              cleanlinessAttendances={cleanlinessAttendances}
+              branch={assignedBranch}
+              kasir={currentUser}
+              shift={kasirShift}
             />
           )}
         </>

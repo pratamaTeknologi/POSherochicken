@@ -1,8 +1,25 @@
 import * as XLSX from 'xlsx';
-import type { Branch, Expense, Transaction } from '../types/index';
-import { formatDateTimeWIB, formatDateWIB } from './format';
+import type {
+  AttendanceRecord,
+  Branch,
+  CleanlinessAttendanceRecord,
+  Expense,
+  Transaction,
+} from '../types/index';
+import { formatDateTimeWIB, formatDateWIB, formatTimeWIB } from './format';
 import type { ProfitLossStats } from './pos';
 import { computeShiftOmzetSummary, getShiftLabel, resolveTransactionShift } from './shift';
+import {
+  computeEmployeeAttendanceSummary,
+  formatAttendanceDuration,
+  getAttendanceApprovalLabel,
+  getAttendanceTypeLabel,
+} from './attendance';
+import {
+  computeCleanlinessAreaSummary,
+  getCleanlinessAreaLabel,
+  getCleanlinessReviewStatusLabel,
+} from './cleanliness';
 
 export interface ExcelSheetData {
   name: string;
@@ -229,3 +246,164 @@ export function exportProfitLossToExcel(
   const wb = createExcelWorkbook(sheets);
   downloadWorkbook(wb, filename);
 }
+
+export function buildAttendanceExcelRows(
+  records: AttendanceRecord[],
+  branches: Branch[]
+): Array<Array<string | number>> {
+  const branchMap = new Map(branches.map((b) => [b.id, b.nama]));
+  const headers: Array<string | number> = [
+    'Tanggal (WIB)',
+    'Cabang',
+    'Nama Kasir',
+    'Shift',
+    'Jenis Absensi',
+    'Jam Masuk (WIB)',
+    'Jam Pulang (WIB)',
+    'Durasi Kerja',
+    'Status Persetujuan',
+    'Alasan / Keterangan Ijin',
+    'Ditinjau Oleh',
+    'Catatan Admin',
+  ];
+
+  const rows = records.map((r) => [
+    r.tanggalWib,
+    branchMap.get(r.branchId) || r.branchNama || r.branchId,
+    r.kasirNama,
+    getShiftLabel(r.shift),
+    getAttendanceTypeLabel(r.tipe),
+    r.tipe === 'hadir' ? formatTimeWIB(r.jamMasuk) : '-',
+    r.tipe === 'hadir' ? formatTimeWIB(r.jamPulang) : '-',
+    r.tipe === 'hadir' ? formatAttendanceDuration(r.jamMasuk, r.jamPulang) : '-',
+    getAttendanceApprovalLabel(r.statusPersetujuan),
+    r.alasanIjin ?? '',
+    r.ditinjauOleh ?? '',
+    r.catatanAdmin ?? '',
+  ]);
+
+  return [headers, ...rows];
+}
+
+export function buildAttendanceEmployeeExcelRows(
+  records: AttendanceRecord[]
+): Array<Array<string | number>> {
+  const summaryRows = computeEmployeeAttendanceSummary(records);
+  const headers: Array<string | number> = [
+    'Nama Kasir',
+    'Cabang',
+    'Total Hadir',
+    'Sudah Pulang',
+    'Ijin Sakit',
+    'Ijin Lainnya',
+    'Menunggu Persetujuan',
+    'Disetujui',
+    'Ditolak',
+  ];
+
+  const rows = summaryRows.map((s) => [
+    s.kasirNama,
+    s.branchNama,
+    s.hadirCount,
+    s.pulangCount,
+    s.ijinSakitCount,
+    s.ijinLainnyaCount,
+    s.menungguCount,
+    s.disetujuiCount,
+    s.ditolakCount,
+  ]);
+
+  return [headers, ...rows];
+}
+
+export function exportAttendanceToExcel(
+  records: AttendanceRecord[],
+  branches: Branch[],
+  filename: string
+): void {
+  const detailRows = buildAttendanceExcelRows(records, branches);
+  const summaryRows = buildAttendanceEmployeeExcelRows(records);
+  const wb = createExcelWorkbook([
+    { name: 'Detail Absensi', rows: detailRows },
+    { name: 'Ringkasan Karyawan', rows: summaryRows },
+  ]);
+  downloadWorkbook(wb, filename);
+}
+
+export function buildCleanlinessExcelRows(
+  records: CleanlinessAttendanceRecord[],
+  branches: Branch[]
+): Array<Array<string | number>> {
+  const branchMap = new Map(branches.map((b) => [b.id, b.nama]));
+  const headers: Array<string | number> = [
+    'Tanggal (WIB)',
+    'Jam Lapor (WIB)',
+    'Cabang',
+    'Nama Kasir',
+    'Shift',
+    'Area Kebersihan',
+    'Catatan Kasir',
+    'Foto Bukti',
+    'Status Tinjauan',
+    'Ditinjau Oleh',
+    'Catatan Admin',
+  ];
+
+  const rows = records.map((r) => [
+    r.tanggalWib,
+    formatTimeWIB(r.createdAt),
+    branchMap.get(r.branchId) || r.branchNama || r.branchId,
+    r.kasirNama,
+    getShiftLabel(r.shift),
+    getCleanlinessAreaLabel(r.area, r.areaLainnya),
+    r.catatan ?? '',
+    r.fotoId ? 'Ada Foto' : 'Tanpa Foto',
+    getCleanlinessReviewStatusLabel(r.statusTinjauan),
+    r.ditinjauOleh ?? '',
+    r.catatanAdmin ?? '',
+  ]);
+
+  return [headers, ...rows];
+}
+
+export function buildCleanlinessSummaryExcelRows(
+  records: CleanlinessAttendanceRecord[]
+): Array<Array<string | number>> {
+  const summaryRows = computeCleanlinessAreaSummary(records);
+  const headers: Array<string | number> = [
+    'Cabang',
+    'Area Kebersihan',
+    'Total Laporan',
+    'Tercatat',
+    'Sesuai Standar',
+    'Perlu Perbaikan',
+    'Dengan Foto Bukti',
+  ];
+
+  const rows = summaryRows.map((s) => [
+    s.branchNama,
+    s.areaLabel,
+    s.totalReports,
+    s.tercatatCount,
+    s.sesuaiCount,
+    s.perluPerbaikanCount,
+    s.withPhotoCount,
+  ]);
+
+  return [headers, ...rows];
+}
+
+export function exportCleanlinessToExcel(
+  records: CleanlinessAttendanceRecord[],
+  branches: Branch[],
+  filename: string
+): void {
+  const detailRows = buildCleanlinessExcelRows(records, branches);
+  const summaryRows = buildCleanlinessSummaryExcelRows(records);
+  const wb = createExcelWorkbook([
+    { name: 'Detail Kebersihan', rows: detailRows },
+    { name: 'Ringkasan Area & Cabang', rows: summaryRows },
+  ]);
+  downloadWorkbook(wb, filename);
+}
+

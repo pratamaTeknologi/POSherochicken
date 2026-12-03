@@ -55,11 +55,12 @@ service cloud.firestore {
     // ==================== VALIDATORS ====================
     function isValidInit(data) {
       return data.keys().hasAll(['adminSeeded', 'firstLoginDone'])
-        && data.keys().hasOnly(['adminSeeded', 'firstLoginDone', 'allowAdminRegistration', 'legacyKasirCleared', 'createdAt'])
+        && data.keys().hasOnly(['adminSeeded', 'firstLoginDone', 'allowAdminRegistration', 'legacyKasirCleared', 'operationalDataResetV1', 'createdAt'])
         && data.adminSeeded is bool
         && data.firstLoginDone is bool
         && (!('allowAdminRegistration' in data) || data.allowAdminRegistration is bool)
-        && (!('legacyKasirCleared' in data) || data.legacyKasirCleared is bool);
+        && (!('legacyKasirCleared' in data) || data.legacyKasirCleared is bool)
+        && (!('operationalDataResetV1' in data) || data.operationalDataResetV1 is bool);
     }
 
     function isValidUser(data) {
@@ -200,11 +201,77 @@ service cloud.firestore {
       return data.keys().hasAll(['data', 'tipe', 'branchId', 'dibuatOleh', 'ukuranAsli', 'ukuranAkhir', 'createdAt'])
         && data.keys().hasOnly(['data', 'tipe', 'branchId', 'dibuatOleh', 'ukuranAsli', 'ukuranAkhir', 'createdAt'])
         && data.data is string && data.data.size() >= 1 && data.data.size() <= 200000
-        && data.tipe == 'nota'
+        && data.tipe in ['nota', 'absen', 'kebersihan']
         && isValidId(data.branchId)
         && isValidId(data.dibuatOleh)
         && data.ukuranAsli is number && data.ukuranAsli > 0
         && data.ukuranAkhir is number && data.ukuranAkhir > 0;
+    }
+
+    function isValidAttendance(data) {
+      return data.keys().hasAll([
+          'id', 'branchId', 'kasirId', 'kasirNama', 'shift',
+          'tanggalWib', 'tipe', 'statusPersetujuan', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'branchId', 'branchNama', 'kasirId', 'kasirNama', 'shift',
+          'tanggalWib', 'tipe', 'jamMasuk', 'jamPulang', 'fotoMasukId',
+          'fotoPulangId', 'fotoIjinId', 'alasanIjin', 'statusPersetujuan',
+          'ditinjauOleh', 'ditinjauOlehId', 'ditinjauAt', 'catatanAdmin',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.branchId)
+        && (!('branchNama' in data) || (data.branchNama is string && data.branchNama.size() <= 120))
+        && isValidId(data.kasirId)
+        && data.kasirNama is string && data.kasirNama.size() >= 1 && data.kasirNama.size() <= 120
+        && data.shift in ['shift1', 'shift2']
+        && data.tanggalWib is string && data.tanggalWib.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.tipe in ['hadir', 'ijin_sakit', 'ijin_lainnya']
+        && data.statusPersetujuan in ['otomatis', 'menunggu', 'disetujui', 'ditolak']
+        && (!('fotoMasukId' in data) || isValidId(data.fotoMasukId))
+        && (!('fotoPulangId' in data) || isValidId(data.fotoPulangId))
+        && (!('fotoIjinId' in data) || isValidId(data.fotoIjinId))
+        && (!('alasanIjin' in data) || (data.alasanIjin is string && data.alasanIjin.size() <= 300))
+        && (!('ditinjauOleh' in data) || (data.ditinjauOleh is string && data.ditinjauOleh.size() <= 120))
+        && (!('ditinjauOlehId' in data) || isValidId(data.ditinjauOlehId))
+        && (!('catatanAdmin' in data) || (data.catatanAdmin is string && data.catatanAdmin.size() <= 300))
+        && (
+          (data.tipe == 'hadir' && 'jamMasuk' in data && 'fotoMasukId' in data)
+          || (data.tipe in ['ijin_sakit', 'ijin_lainnya'] && 'fotoIjinId' in data && 'alasanIjin' in data && data.alasanIjin.size() >= 1)
+        );
+    }
+
+    function isValidCleanlinessAttendance(data) {
+      return data.keys().hasAll([
+          'id', 'branchId', 'kasirId', 'kasirNama', 'shift',
+          'tanggalWib', 'area', 'statusTinjauan', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'branchId', 'branchNama', 'kasirId', 'kasirNama', 'shift',
+          'tanggalWib', 'area', 'areaLainnya', 'catatan', 'fotoId',
+          'statusTinjauan', 'ditinjauOleh', 'ditinjauOlehId', 'ditinjauAt',
+          'catatanAdmin', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.branchId)
+        && (!('branchNama' in data) || (data.branchNama is string && data.branchNama.size() <= 120))
+        && isValidId(data.kasirId)
+        && data.kasirNama is string && data.kasirNama.size() >= 1 && data.kasirNama.size() <= 120
+        && data.shift in ['shift1', 'shift2']
+        && data.tanggalWib is string && data.tanggalWib.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.area in ['dapur', 'kasir', 'meja_makan', 'toilet', 'lainnya']
+        && (!('areaLainnya' in data) || (data.areaLainnya is string && data.areaLainnya.size() <= 80))
+        && (
+          data.area != 'lainnya'
+          || ('areaLainnya' in data && data.areaLainnya is string && data.areaLainnya.size() >= 1 && data.areaLainnya.size() <= 80)
+        )
+        && (!('catatan' in data) || (data.catatan is string && data.catatan.size() <= 300))
+        && (!('fotoId' in data) || isValidId(data.fotoId))
+        && data.statusTinjauan in ['tercatat', 'sesuai', 'perlu_perbaikan']
+        && (!('ditinjauOleh' in data) || (data.ditinjauOleh is string && data.ditinjauOleh.size() <= 120))
+        && (!('ditinjauOlehId' in data) || isValidId(data.ditinjauOlehId))
+        && (!('catatanAdmin' in data) || (data.catatanAdmin is string && data.catatanAdmin.size() <= 300));
     }
 
     // ==================== COLLECTION RULES ====================
@@ -270,7 +337,7 @@ service cloud.firestore {
     match /counters/{counterId} {
       allow get: if isAdmin()
         || (isActiveKasir() && counterId.matches('^tx_' + currentUser().branchId + '_[0-9]{8}$'));
-      allow list: if false;
+      allow list: if isAdmin();
       allow create: if isValidId(counterId)
         && isValidCounter(incoming())
         && incoming().seq == 1
@@ -287,7 +354,7 @@ service cloud.firestore {
           isAdmin()
           || (isActiveKasir() && counterId.matches('^tx_' + currentUser().branchId + '_[0-9]{8}$') && incoming().branchId == currentUser().branchId)
         );
-      allow delete: if false;
+      allow delete: if isAdmin() && isValidId(counterId);
     }
 
     // Transactions collection: kasir can create & read own branch only (no update/delete); admin can read & cancel (no delete)
@@ -319,7 +386,7 @@ service cloud.firestore {
         && incoming().kasirId == existing().kasirId
         && incoming().total == existing().total
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'alasanBatal', 'dibatalkanOleh', 'dibatalkanAt']);
-      allow delete: if false;
+      allow delete: if isAdmin() && isValidId(txId);
     }
 
     // Stocks collection: admin full access; kasir read/create/update own branch only
@@ -352,7 +419,8 @@ service cloud.firestore {
             && (incoming().branchId == currentUser().branchId || incoming().branchId == 'PUSAT')
           )
         );
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(logId);
     }
 
     // Expenses collection: kasir can read/create own branch only (no update/delete); admin can read, create, edit active, or cancel (no delete)
@@ -397,13 +465,14 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'alasanBatal', 'dibatalkanOleh'])
           )
         );
-      allow delete: if false;
+      allow delete: if isAdmin() && isValidId(expenseId);
     }
 
-    // Images collection: lazy-loaded compressed receipt images; kasir can get/create own branch only; admin can get/create/delete
+    // Images collection: lazy-loaded compressed receipt and attendance images; kasir can get/create own branch only; admin can get/list/create/delete
     match /images/{imageId} {
-      allow get: if isAdmin() || (isActiveKasir() && existing().branchId == currentUser().branchId);
-      allow list: if false;
+      allow get: if isAdmin()
+        || (isActiveKasir() && resource != null && existing().branchId == currentUser().branchId);
+      allow list: if isAdmin();
       allow create: if isValidId(imageId)
         && isValidImage(incoming())
         && incoming().createdAt == request.time
@@ -418,6 +487,118 @@ service cloud.firestore {
         );
       allow update: if false;
       allow delete: if isAdmin() && isValidId(imageId);
+    }
+
+    // Attendances collection: kasir records daily check-in/out or leave requests for own branch; admin reads all & reviews leave requests
+    match /attendances/{attendanceId} {
+      allow get: if isAdmin()
+        || (
+          isActiveKasir() && (
+            (resource != null && existing().branchId == currentUser().branchId)
+            || (resource == null && attendanceId.matches('^absen_' + request.auth.uid + '_[0-9]{8}$'))
+          )
+        );
+      allow list: if isAdmin() || (isActiveKasir() && resource.data.branchId == currentUser().branchId);
+      allow create: if isValidId(attendanceId)
+        && isValidAttendance(incoming())
+        && incoming().id == attendanceId
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/branches/$(incoming().branchId))
+        && isActiveKasir()
+        && incoming().kasirId == request.auth.uid
+        && incoming().branchId == currentUser().branchId
+        && !('jamPulang' in incoming())
+        && !('fotoPulangId' in incoming())
+        && !('ditinjauOleh' in incoming())
+        && !('ditinjauOlehId' in incoming())
+        && !('ditinjauAt' in incoming())
+        && !('catatanAdmin' in incoming())
+        && (
+          (
+            incoming().tipe == 'hadir'
+            && incoming().jamMasuk == request.time
+            && incoming().statusPersetujuan == 'otomatis'
+          )
+          || (
+            incoming().tipe in ['ijin_sakit', 'ijin_lainnya']
+            && incoming().statusPersetujuan == 'menunggu'
+          )
+        );
+      allow update: if isValidId(attendanceId)
+        && isValidAttendance(incoming())
+        && incoming().id == existing().id
+        && incoming().branchId == existing().branchId
+        && incoming().kasirId == existing().kasirId
+        && incoming().tanggalWib == existing().tanggalWib
+        && incoming().tipe == existing().tipe
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            isActiveKasir()
+            && existing().kasirId == request.auth.uid
+            && existing().branchId == currentUser().branchId
+            && existing().tipe == 'hadir'
+            && !('jamPulang' in existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['jamPulang', 'fotoPulangId', 'updatedAt'])
+            && incoming().jamPulang == request.time
+            && incoming().updatedAt == request.time
+            && 'fotoPulangId' in incoming()
+          )
+          || (
+            isAdmin()
+            && existing().tipe in ['ijin_sakit', 'ijin_lainnya']
+            && existing().statusPersetujuan == 'menunggu'
+            && incoming().statusPersetujuan in ['disetujui', 'ditolak']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'statusPersetujuan', 'ditinjauOleh', 'ditinjauOlehId', 'ditinjauAt', 'catatanAdmin', 'updatedAt'
+            ])
+            && incoming().ditinjauOleh is string
+            && incoming().ditinjauOleh.size() >= 1
+            && incoming().ditinjauOlehId == request.auth.uid
+            && incoming().ditinjauAt == request.time
+            && incoming().updatedAt == request.time
+          )
+        );
+      allow delete: if isAdmin() && isValidId(attendanceId);
+    }
+
+    // CleanlinessAttendances collection: kasir logs branch area cleanliness (photo optional); admin reads all & reviews quality
+    match /cleanlinessAttendances/{cleanlinessId} {
+      allow get: if isAdmin()
+        || (isActiveKasir() && resource != null && existing().branchId == currentUser().branchId);
+      allow list: if isAdmin() || (isActiveKasir() && resource.data.branchId == currentUser().branchId);
+      allow create: if isValidId(cleanlinessId)
+        && isValidCleanlinessAttendance(incoming())
+        && incoming().id == cleanlinessId
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/branches/$(incoming().branchId))
+        && isActiveKasir()
+        && incoming().kasirId == request.auth.uid
+        && incoming().branchId == currentUser().branchId
+        && incoming().statusTinjauan == 'tercatat'
+        && !('ditinjauOleh' in incoming())
+        && !('ditinjauOlehId' in incoming())
+        && !('ditinjauAt' in incoming())
+        && !('catatanAdmin' in incoming());
+      allow update: if isValidId(cleanlinessId)
+        && isValidCleanlinessAttendance(incoming())
+        && incoming().id == existing().id
+        && incoming().branchId == existing().branchId
+        && incoming().kasirId == existing().kasirId
+        && incoming().tanggalWib == existing().tanggalWib
+        && incoming().area == existing().area
+        && incoming().createdAt == existing().createdAt
+        && isAdmin()
+        && incoming().statusTinjauan in ['sesuai', 'perlu_perbaikan']
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'statusTinjauan', 'ditinjauOleh', 'ditinjauOlehId', 'ditinjauAt', 'catatanAdmin', 'updatedAt'
+        ])
+        && incoming().ditinjauOleh is string
+        && incoming().ditinjauOleh.size() >= 1
+        && incoming().ditinjauOlehId == request.auth.uid
+        && incoming().ditinjauAt == request.time
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(cleanlinessId);
     }
   }
 }

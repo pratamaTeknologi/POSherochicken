@@ -13,12 +13,19 @@ import {
 } from '../../utils/format';
 import { exportTransactionsToExcel } from '../../utils/excel';
 import {
+  buildFilterSummaryText,
+  countActiveFilters,
+  formatFilterDateRangeSummary,
+  getDatePresetLabel,
+} from '../../utils/filterUi';
+import {
   computeShiftOmzetSummary,
   getShiftShortLabel,
   resolveTransactionShift,
   SHIFT_OPTIONS,
 } from '../../utils/shift';
 import { DatePresetSelector } from '../DatePresetSelector';
+import { ExpandableFilterPanel } from '../ExpandableFilterPanel';
 import { ReceiptModal } from '../ReceiptModal';
 
 interface SalesReportProps {
@@ -114,13 +121,35 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
     }
   };
 
+  const activeFilterCount = countActiveFilters([
+    preset !== 'today',
+    branchFilter !== 'ALL',
+    shiftFilter !== 'ALL',
+  ]);
+
+  const handleResetFilters = () => {
+    setBranchFilter('ALL');
+    setShiftFilter('ALL');
+    handleSelectPreset('today');
+  };
+
   return (
     <div className="space-y-5">
       {/* Filter Bar */}
-      <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-4 space-y-4 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <DatePresetSelector value={preset} onChange={handleSelectPreset} />
-
+      <ExpandableFilterPanel
+        title="Filter Penjualan"
+        ariaLabel="Filter Laporan Penjualan"
+        summary={buildFilterSummaryText([
+          getDatePresetLabel(preset),
+          branchFilter === 'ALL'
+            ? 'Semua Cabang'
+            : (branchMap.get(branchFilter)?.nama ?? 'Cabang Dipilih'),
+          shiftFilter === 'ALL' ? 'Semua Shift' : getShiftShortLabel(shiftFilter),
+          formatFilterDateRangeSummary(startDate, endDate),
+        ])}
+        activeCount={activeFilterCount}
+        onReset={handleResetFilters}
+        headerActions={
           <button
             type="button"
             onClick={handleExportExcel}
@@ -130,9 +159,10 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
             <Download className="h-4 w-4" />
             <span>Export Excel</span>
           </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        }
+        quickSlot={<DatePresetSelector value={preset} onChange={handleSelectPreset} />}
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
             <label htmlFor="report-branch" className="block text-xs font-bold text-neutral-600 mb-1">
               Cabang
@@ -203,7 +233,7 @@ export function SalesReport({ transactions, branches, brand, actor }: SalesRepor
             />
           </div>
         </div>
-      </div>
+      </ExpandableFilterPanel>
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

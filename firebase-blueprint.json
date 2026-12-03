@@ -9,6 +9,7 @@
         "firstLoginDone": { "type": "boolean" },
         "allowAdminRegistration": { "type": "boolean" },
         "legacyKasirCleared": { "type": "boolean" },
+        "operationalDataResetV1": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["adminSeeded", "firstLoginDone"]
@@ -192,11 +193,11 @@
     },
     "ImageRecord": {
       "title": "ImageRecord",
-      "description": "Compressed base64 image stored separately (e.g. expense receipt).",
+      "description": "Compressed base64 image stored separately (expense receipt, attendance selfie, or cleanliness proof).",
       "type": "object",
       "properties": {
         "data": { "type": "string", "maxLength": 200000 },
-        "tipe": { "type": "string", "enum": ["nota"] },
+        "tipe": { "type": "string", "enum": ["nota", "absen", "kebersihan"] },
         "branchId": { "type": "string", "maxLength": 128 },
         "dibuatOleh": { "type": "string", "maxLength": 128 },
         "ukuranAsli": { "type": "number" },
@@ -204,6 +205,61 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["data", "tipe", "branchId", "dibuatOleh", "ukuranAsli", "ukuranAkhir", "createdAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily cashier attendance (check-in/out) and leave requests (sick/other) with selfie camera proof.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "branchNama": { "type": "string", "maxLength": 120 },
+        "kasirId": { "type": "string", "maxLength": 128 },
+        "kasirNama": { "type": "string", "maxLength": 120 },
+        "shift": { "type": "string", "enum": ["shift1", "shift2"] },
+        "tanggalWib": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "tipe": { "type": "string", "enum": ["hadir", "ijin_sakit", "ijin_lainnya"] },
+        "jamMasuk": { "type": "string", "format": "date-time" },
+        "jamPulang": { "type": "string", "format": "date-time" },
+        "fotoMasukId": { "type": "string", "maxLength": 128 },
+        "fotoPulangId": { "type": "string", "maxLength": 128 },
+        "fotoIjinId": { "type": "string", "maxLength": 128 },
+        "alasanIjin": { "type": "string", "maxLength": 300 },
+        "statusPersetujuan": { "type": "string", "enum": ["otomatis", "menunggu", "disetujui", "ditolak"] },
+        "ditinjauOleh": { "type": "string", "maxLength": 120 },
+        "ditinjauOlehId": { "type": "string", "maxLength": 128 },
+        "ditinjauAt": { "type": "string", "format": "date-time" },
+        "catatanAdmin": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "branchId", "kasirId", "kasirNama", "shift", "tanggalWib", "tipe", "statusPersetujuan", "createdAt"]
+    },
+    "CleanlinessAttendanceRecord": {
+      "title": "CleanlinessAttendanceRecord",
+      "description": "Branch area cleanliness attendance report by cashier with optional live camera proof and admin review status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "branchNama": { "type": "string", "maxLength": 120 },
+        "kasirId": { "type": "string", "maxLength": 128 },
+        "kasirNama": { "type": "string", "maxLength": 120 },
+        "shift": { "type": "string", "enum": ["shift1", "shift2"] },
+        "tanggalWib": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "area": { "type": "string", "enum": ["dapur", "kasir", "meja_makan", "toilet", "lainnya"] },
+        "areaLainnya": { "type": "string", "maxLength": 80 },
+        "catatan": { "type": "string", "maxLength": 300 },
+        "fotoId": { "type": "string", "maxLength": 128 },
+        "statusTinjauan": { "type": "string", "enum": ["tercatat", "sesuai", "perlu_perbaikan"] },
+        "ditinjauOleh": { "type": "string", "maxLength": 120 },
+        "ditinjauOlehId": { "type": "string", "maxLength": 128 },
+        "ditinjauAt": { "type": "string", "format": "date-time" },
+        "catatanAdmin": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "branchId", "kasirId", "kasirNama", "shift", "tanggalWib", "area", "statusTinjauan", "createdAt"]
     }
   },
   "firestore": {
@@ -249,7 +305,15 @@
     },
     "/images/{imageId}": {
       "schema": { "$ref": "#/entities/ImageRecord" },
-      "description": "Lazy-loaded compressed images (expense receipts)"
+      "description": "Lazy-loaded compressed images (expense receipts, attendance selfies, and cleanliness proof)"
+    },
+    "/attendances/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily cashier attendance and leave records"
+    },
+    "/cleanlinessAttendances/{cleanlinessId}": {
+      "schema": { "$ref": "#/entities/CleanlinessAttendanceRecord" },
+      "description": "Branch cleanliness attendance logs per area"
     }
   }
 }

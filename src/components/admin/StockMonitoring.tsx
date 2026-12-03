@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { Branch, StockItem, StockStatus } from '../../types/index';
 import { formatDateTimeWIB } from '../../utils/format';
+import { buildFilterSummaryText, countActiveFilters } from '../../utils/filterUi';
+import { ExpandableFilterPanel } from '../ExpandableFilterPanel';
 
 interface StockMonitoringProps {
   stocks: StockItem[];
@@ -65,44 +67,74 @@ export function StockMonitoring({ stocks, branches }: StockMonitoringProps) {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        <select
-          aria-label="Filter cabang stok"
-          value={branchFilter}
-          onChange={(e) => setBranchFilter(e.target.value)}
-          className="min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3.5 py-2 text-sm font-bold"
-        >
-          <option value="ALL">Semua Cabang</option>
-          {branches.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.nama} ({b.kode})
-            </option>
-          ))}
-        </select>
-
-        <div className="flex flex-wrap gap-2">
-          {(['ALL', 'habis', 'menipis', 'aman'] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`min-h-[44px] rounded-lg border-[0.4px] border-[#222222] px-4 py-2 text-sm font-bold ${
-                statusFilter === st
-                  ? 'bg-[#FFEB2B] text-[#222222]'
-                  : 'bg-white text-[#222222] hover:bg-neutral-100'
-              }`}
+      <ExpandableFilterPanel
+        title="Filter Stok"
+        ariaLabel="Filter Monitoring Stok"
+        summary={buildFilterSummaryText([
+          branchFilter === 'ALL'
+            ? 'Semua Cabang'
+            : (branchMap.get(branchFilter)?.nama ?? 'Cabang Dipilih'),
+          statusFilter === 'ALL' ? 'Semua Status' : STATUS_STYLE[statusFilter].label,
+          `${filteredStocks.length} bahan`,
+        ])}
+        activeCount={countActiveFilters([branchFilter !== 'ALL', statusFilter !== 'ALL'])}
+        onReset={() => {
+          setBranchFilter('ALL');
+          setStatusFilter('ALL');
+        }}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-end gap-4">
+          <div className="sm:w-64">
+            <label htmlFor="stock-branch-filter" className="block text-xs font-bold text-neutral-600 mb-1">
+              Cabang
+            </label>
+            <select
+              id="stock-branch-filter"
+              aria-label="Filter cabang stok"
+              value={branchFilter}
+              onChange={(e) => setBranchFilter(e.target.value)}
+              className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3.5 py-2 text-sm font-bold"
             >
-              {st === 'ALL' ? 'Semua Status' : STATUS_STYLE[st].label}
-            </button>
-          ))}
+              <option value="ALL">Semua Cabang</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.nama} ({b.kode})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <div className="text-xs font-bold text-neutral-600 mb-1">Status Stok</div>
+            <div className="flex flex-wrap gap-2">
+              {(['ALL', 'habis', 'menipis', 'aman'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`min-h-[44px] rounded-lg border-[0.4px] border-[#222222] px-4 py-2 text-sm font-bold whitespace-nowrap ${
+                    statusFilter === st
+                      ? 'bg-[#FFEB2B] text-[#222222]'
+                      : 'bg-white text-[#222222] hover:bg-[#FFFDF5]'
+                  }`}
+                >
+                  {st === 'ALL' ? 'Semua Status' : STATUS_STYLE[st].label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
-      </div>
+      </ExpandableFilterPanel>
 
       {filteredStocks.length === 0 ? (
         <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-10 text-center shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
-          <h2 className="text-lg font-extrabold text-[#222222]">Belum ada data stok</h2>
+          <h2 className="text-lg font-extrabold text-[#222222]">
+            {stocks.length === 0 ? 'Belum ada data stok' : 'Tidak ada stok sesuai filter'}
+          </h2>
           <p className="mt-1 text-sm text-neutral-600">
-            Kasir di masing-masing cabang dapat menginput dan memperbarui stok bahan baku melalui halaman Kasir.
+            {stocks.length === 0
+              ? 'Kasir di masing-masing cabang dapat menginput dan memperbarui stok bahan baku melalui halaman Kasir.'
+              : 'Ubah pilihan cabang atau status stok pada filter untuk melihat data lainnya.'}
           </p>
         </div>
       ) : (

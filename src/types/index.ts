@@ -5,11 +5,16 @@ export type StockStatus = 'aman' | 'menipis' | 'habis';
 export type PaymentMethod = 'Cash' | 'QRIS' | 'Debit';
 export type TransactionStatus = 'selesai' | 'dibatalkan';
 export type ShiftId = 'shift1' | 'shift2';
+export type AttendanceType = 'hadir' | 'ijin_sakit' | 'ijin_lainnya';
+export type AttendanceApprovalStatus = 'otomatis' | 'menunggu' | 'disetujui' | 'ditolak';
+export type CleanlinessArea = 'dapur' | 'kasir' | 'meja_makan' | 'toilet' | 'lainnya';
+export type CleanlinessReviewStatus = 'tercatat' | 'sesuai' | 'perlu_perbaikan';
 
 export interface InitSettings {
   adminSeeded: boolean;
   firstLoginDone: boolean;
   legacyKasirCleared?: boolean;
+  operationalDataResetV1?: boolean;
   createdAt?: unknown;
 }
 
@@ -148,11 +153,56 @@ export interface Expense {
 export interface ImageRecord {
   id: string;
   data: string;
-  tipe: 'nota';
+  tipe: 'nota' | 'absen' | 'kebersihan';
   branchId: string;
   dibuatOleh: string;
   ukuranAsli: number;
   ukuranAkhir: number;
   createdAt?: unknown;
+}
+
+export interface AttendanceRecord {
+  id: string;
+  branchId: string;
+  branchNama?: string;
+  kasirId: string;
+  kasirNama: string;
+  shift: ShiftId;
+  tanggalWib: string; // YYYY-MM-DD (WIB)
+  tipe: AttendanceType;
+  jamMasuk?: unknown;
+  jamPulang?: unknown;
+  fotoMasukId?: string;
+  fotoPulangId?: string;
+  fotoIjinId?: string;
+  alasanIjin?: string;
+  statusPersetujuan: AttendanceApprovalStatus;
+  ditinjauOleh?: string;
+  ditinjauOlehId?: string;
+  ditinjauAt?: unknown;
+  catatanAdmin?: string;
+  createdAt: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CleanlinessAttendanceRecord {
+  id: string;
+  branchId: string;
+  branchNama?: string;
+  kasirId: string;
+  kasirNama: string;
+  shift: ShiftId;
+  tanggalWib: string; // YYYY-MM-DD (WIB)
+  area: CleanlinessArea;
+  areaLainnya?: string;
+  catatan?: string;
+  fotoId?: string;
+  statusTinjauan: CleanlinessReviewStatus;
+  ditinjauOleh?: string;
+  ditinjauOlehId?: string;
+  ditinjauAt?: unknown;
+  catatanAdmin?: string;
+  createdAt: unknown;
+  updatedAt?: unknown;
 }
 

@@ -24,7 +24,13 @@ import {
   wibIsoDateToDate,
   type DashboardFilterPreset,
 } from '../../utils/format';
+import {
+  buildFilterSummaryText,
+  formatFilterDateRangeSummary,
+  getDashboardPresetLabel,
+} from '../../utils/filterUi';
 import { computeDashboardStats } from '../../utils/pos';
+import { ExpandableFilterPanel } from '../ExpandableFilterPanel';
 import type { AdminTab } from './AdminLayout';
 
 interface AdminDashboardProps {
@@ -120,11 +126,16 @@ export function AdminDashboard({
       )}
 
       {/* Dashboard Date Filter */}
-      <section
-        aria-label="Filter Periode Dashboard"
-        className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-4 space-y-3 shadow-[0_2px_8px_rgba(34,34,34,0.08)]"
-      >
-        <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-3">
+      <ExpandableFilterPanel
+        title="Filter Periode"
+        ariaLabel="Filter Periode Dashboard"
+        summary={buildFilterSummaryText([
+          getDashboardPresetLabel(preset),
+          formatFilterDateRangeSummary(startDate, endDate),
+        ])}
+        activeCount={preset !== 'week' ? 1 : 0}
+        onReset={() => handleSelectPreset('week')}
+        quickSlot={
           <div className="space-y-1.5">
             <div className="text-xs font-bold text-neutral-600">Periode Data Dashboard</div>
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Pilih Periode Dashboard">
@@ -144,42 +155,42 @@ export function AdminDashboard({
               ))}
             </div>
           </div>
+        }
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="dash-start" className="block text-xs font-bold text-neutral-600 mb-1">
+              Dari Tanggal (WIB)
+            </label>
+            <input
+              id="dash-start"
+              type="date"
+              value={startDate}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setPreset('custom');
+              }}
+              className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-mono-num font-bold"
+            />
+          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:w-auto">
-            <div>
-              <label htmlFor="dash-start" className="block text-xs font-bold text-neutral-600 mb-1">
-                Dari Tanggal (WIB)
-              </label>
-              <input
-                id="dash-start"
-                type="date"
-                value={startDate}
-                onChange={(e) => {
-                  setStartDate(e.target.value);
-                  setPreset('custom');
-                }}
-                className="w-full min-h-[40px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-1.5 text-sm font-mono-num font-bold"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="dash-end" className="block text-xs font-bold text-neutral-600 mb-1">
-                Sampai Tanggal (WIB)
-              </label>
-              <input
-                id="dash-end"
-                type="date"
-                value={endDate}
-                onChange={(e) => {
-                  setEndDate(e.target.value);
-                  setPreset('custom');
-                }}
-                className="w-full min-h-[40px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-1.5 text-sm font-mono-num font-bold"
-              />
-            </div>
+          <div>
+            <label htmlFor="dash-end" className="block text-xs font-bold text-neutral-600 mb-1">
+              Sampai Tanggal (WIB)
+            </label>
+            <input
+              id="dash-end"
+              type="date"
+              value={endDate}
+              onChange={(e) => {
+                setEndDate(e.target.value);
+                setPreset('custom');
+              }}
+              className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-mono-num font-bold"
+            />
           </div>
         </div>
-      </section>
+      </ExpandableFilterPanel>
 
       {/* KPI Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" aria-label="Ringkasan Periode">

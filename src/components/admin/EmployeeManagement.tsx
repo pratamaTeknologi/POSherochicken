@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { KeyRound, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { getFirebaseErrorMessage } from '../../firebase/config';
 import {
@@ -9,8 +9,10 @@ import {
   updateEmployee,
 } from '../../services/firestore';
 import type { AccountStatus, AppUser, Branch, UserRole } from '../../types/index';
+import { buildFilterSummaryText, countActiveFilters } from '../../utils/filterUi';
 import { isValidKasirPin, KASIR_PIN_LENGTH, sanitizePinInput } from '../../utils/pinAuth';
 import { ConfirmModal } from '../ConfirmModal';
+import { ExpandableFilterPanel } from '../ExpandableFilterPanel';
 import { ImageUploader } from '../ImageUploader';
 
 interface EmployeeManagementProps {
@@ -54,7 +56,22 @@ export function EmployeeManagement({
   const [deleteTarget, setDeleteTarget] = useState<AppUser | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const branchMap = new Map(branches.map((b) => [b.id, b]));
+  const [roleFilter, setRoleFilter] = useState<'ALL' | UserRole>('ALL');
+  const [branchFilter, setBranchFilter] = useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | AccountStatus>('ALL');
+
+  const branchMap = useMemo(() => new Map(branches.map((b) => [b.id, b])), [branches]);
+
+  const filteredUsers = useMemo(() => {
+    return users.filter((emp) => {
+      if (roleFilter !== 'ALL' && emp.role !== roleFilter) return false;
+      if (statusFilter !== 'ALL' && emp.status !== statusFilter) return false;
+      if (branchFilter !== 'ALL') {
+        if (emp.role === 'admin' || emp.branchId !== branchFilter) return false;
+      }
+      return true;
+    });
+  }, [users, roleFilter, branchFilter, statusFilter]);
 
   const openAddModal = () => {
     setEditingUser(null);
@@ -257,6 +274,92 @@ export function EmployeeManagement({
         </div>
       )}
 
+      {users.length > 0 && (
+        <ExpandableFilterPanel
+          title="Filter Karyawan"
+          ariaLabel="Filter Daftar Karyawan"
+          summary={buildFilterSummaryText([
+            roleFilter === 'ALL'
+              ? 'Semua Role'
+              : roleFilter === 'admin'
+              ? 'Admin'
+              : 'Kasir',
+            branchFilter === 'ALL'
+              ? 'Semua Cabang'
+              : (branchMap.get(branchFilter)?.nama ?? 'Cabang Dipilih'),
+            statusFilter === 'ALL'
+              ? 'Semua Status'
+              : statusFilter === 'aktif'
+              ? 'Aktif'
+              : 'Nonaktif',
+            `${filteredUsers.length} karyawan`,
+          ])}
+          activeCount={countActiveFilters([
+            roleFilter !== 'ALL',
+            branchFilter !== 'ALL',
+            statusFilter !== 'ALL',
+          ])}
+          onReset={() => {
+            setRoleFilter('ALL');
+            setBranchFilter('ALL');
+            setStatusFilter('ALL');
+          }}
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label htmlFor="emp-filter-role" className="block text-xs font-bold text-neutral-600 mb-1">
+                Role
+              </label>
+              <select
+                id="emp-filter-role"
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value as 'ALL' | UserRole)}
+                className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
+              >
+                <option value="ALL">Semua Role</option>
+                <option value="kasir">Kasir</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="emp-filter-branch" className="block text-xs font-bold text-neutral-600 mb-1">
+                Cabang
+              </label>
+              <select
+                id="emp-filter-branch"
+                value={branchFilter}
+                onChange={(e) => setBranchFilter(e.target.value)}
+                className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
+              >
+                <option value="ALL">Semua Cabang</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.nama} ({b.kode})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="emp-filter-status" className="block text-xs font-bold text-neutral-600 mb-1">
+                Status Akun
+              </label>
+              <select
+                id="emp-filter-status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as 'ALL' | AccountStatus)}
+                className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-2 text-sm font-bold"
+              >
+                <option value="ALL">Semua Status</option>
+                <option value="aktif">Aktif</option>
+                <option value="nonaktif">Nonaktif</option>
+              </select>
+            </div>
+          </div>
+        </ExpandableFilterPanel>
+      )}
+
       {users.length === 0 ? (
         <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-10 text-center shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
           <h2 className="text-xl font-extrabold text-[#222222]">Belum ada karyawan terdaftar</h2>
@@ -271,6 +374,13 @@ export function EmployeeManagement({
             <Plus className="h-5 w-5" />
             <span>Tambah Karyawan</span>
           </button>
+        </div>
+      ) : filteredUsers.length === 0 ? (
+        <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-10 text-center shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
+          <h2 className="text-lg font-extrabold text-[#222222]">Tidak ada karyawan yang cocok</h2>
+          <p className="mt-1 text-sm text-neutral-600">
+            Ubah atau reset filter untuk melihat seluruh karyawan terdaftar.
+          </p>
         </div>
       ) : (
         <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white overflow-hidden shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
@@ -287,7 +397,7 @@ export function EmployeeManagement({
                 </tr>
               </thead>
               <tbody className="divide-y-[0.4px] divide-neutral-200">
-                {users.map((emp) => {
+                {filteredUsers.map((emp) => {
                   const branch = branchMap.get(emp.branchId);
                   const isSelf = emp.uid === actor.uid;
                   return (

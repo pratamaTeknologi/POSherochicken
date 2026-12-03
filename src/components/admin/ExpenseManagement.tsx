@@ -24,7 +24,14 @@ import {
   type DatePreset,
 } from '../../utils/format';
 import { exportExpensesToExcel } from '../../utils/excel';
+import {
+  buildFilterSummaryText,
+  countActiveFilters,
+  formatFilterDateRangeSummary,
+  getDatePresetLabel,
+} from '../../utils/filterUi';
 import { DatePresetSelector } from '../DatePresetSelector';
+import { ExpandableFilterPanel } from '../ExpandableFilterPanel';
 import { ImageUploader } from '../ImageUploader';
 import { NotaViewerModal } from '../NotaViewerModal';
 
@@ -286,10 +293,30 @@ export function ExpenseManagement({ expenses, branches, actor }: ExpenseManageme
       </div>
 
       {/* Filter Bar */}
-      <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-4 space-y-4 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
-        <DatePresetSelector value={preset} onChange={handleSelectPreset} />
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <ExpandableFilterPanel
+        title="Filter Pengeluaran"
+        ariaLabel="Filter Pengeluaran"
+        summary={buildFilterSummaryText([
+          getDatePresetLabel(preset),
+          branchFilter === 'ALL'
+            ? 'Semua Cabang'
+            : (branchMap.get(branchFilter)?.nama ?? 'Cabang Dipilih'),
+          categoryFilter === 'ALL' ? 'Semua Kategori' : categoryFilter,
+          formatFilterDateRangeSummary(startDate, endDate),
+        ])}
+        activeCount={countActiveFilters([
+          preset !== 'month',
+          branchFilter !== 'ALL',
+          categoryFilter !== 'ALL',
+        ])}
+        onReset={() => {
+          setBranchFilter('ALL');
+          setCategoryFilter('ALL');
+          handleSelectPreset('month');
+        }}
+        quickSlot={<DatePresetSelector value={preset} onChange={handleSelectPreset} />}
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
             <label htmlFor="exp-filter-branch" className="block text-xs font-bold text-neutral-600 mb-1">
               Cabang
@@ -360,7 +387,7 @@ export function ExpenseManagement({ expenses, branches, actor }: ExpenseManageme
             />
           </div>
         </div>
-      </div>
+      </ExpandableFilterPanel>
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

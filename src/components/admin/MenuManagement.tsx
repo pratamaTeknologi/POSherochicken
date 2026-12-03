@@ -4,7 +4,9 @@ import { getFirebaseErrorMessage } from '../../firebase/config';
 import { deleteMenu, saveMenu, toggleMenuAvailability } from '../../services/firestore';
 import type { AppUser, MenuItem } from '../../types/index';
 import { formatAngka, formatRupiah, parseRupiahInput } from '../../utils/format';
+import { buildFilterSummaryText } from '../../utils/filterUi';
 import { ConfirmModal } from '../ConfirmModal';
+import { ExpandableFilterPanel } from '../ExpandableFilterPanel';
 import { ImageUploader } from '../ImageUploader';
 
 interface MenuManagementProps {
@@ -141,34 +143,59 @@ export function MenuManagement({ menus, actor }: MenuManagementProps) {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {menus.length > 0 &&
-            categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setFilterKategori(cat)}
-                className={`min-h-[40px] rounded-lg border-[0.4px] border-[#222222] px-3.5 py-1.5 text-sm font-bold whitespace-nowrap ${
-                  filterKategori === cat
-                    ? 'bg-[#FFEB2B] text-[#222222]'
-                    : 'bg-white text-[#222222] hover:bg-neutral-100'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-        </div>
-
-        <button
-          type="button"
-          onClick={openAddModal}
-          className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg border-[0.4px] border-[#222222] bg-[#FFEB2B] px-5 py-2.5 text-sm font-extrabold text-[#222222] hover:bg-[#FFB81C] whitespace-nowrap shrink-0"
+      {menus.length > 0 ? (
+        <ExpandableFilterPanel
+          title="Filter Menu"
+          ariaLabel="Filter Kategori Menu"
+          summary={buildFilterSummaryText([
+            filterKategori === 'Semua' ? 'Semua Kategori' : filterKategori,
+            `${filteredMenus.length} menu`,
+          ])}
+          activeCount={filterKategori !== 'Semua' ? 1 : 0}
+          onReset={() => setFilterKategori('Semua')}
+          headerActions={
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-lg border-[0.4px] border-[#222222] bg-[#FFEB2B] px-4 py-2 text-sm font-extrabold text-[#222222] hover:bg-[#FFB81C] whitespace-nowrap shrink-0"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Tambah Menu</span>
+            </button>
+          }
         >
-          <Plus className="h-5 w-5" />
-          <span>Tambah Menu</span>
-        </button>
-      </div>
+          <div>
+            <div className="text-xs font-bold text-neutral-600 mb-2">Kategori Menu</div>
+            <div className="flex flex-wrap items-center gap-2">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setFilterKategori(cat)}
+                  className={`min-h-[40px] rounded-lg border-[0.4px] border-[#222222] px-3.5 py-1.5 text-sm font-bold whitespace-nowrap ${
+                    filterKategori === cat
+                      ? 'bg-[#FFEB2B] text-[#222222]'
+                      : 'bg-white text-[#222222] hover:bg-[#FFFDF5]'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
+        </ExpandableFilterPanel>
+      ) : (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg border-[0.4px] border-[#222222] bg-[#FFEB2B] px-5 py-2.5 text-sm font-extrabold text-[#222222] hover:bg-[#FFB81C] whitespace-nowrap shrink-0"
+          >
+            <Plus className="h-5 w-5" />
+            <span>Tambah Menu</span>
+          </button>
+        </div>
+      )}
 
       {menus.length === 0 ? (
         <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-10 text-center shadow-[0_2px_8px_rgba(34,34,34,0.08)]">

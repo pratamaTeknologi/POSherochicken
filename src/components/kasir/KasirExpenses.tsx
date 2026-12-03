@@ -19,6 +19,8 @@ import {
   isTimestampInWIBDateRange,
   parseRupiahInput,
 } from '../../utils/format';
+import { buildFilterSummaryText } from '../../utils/filterUi';
+import { ExpandableFilterPanel } from '../ExpandableFilterPanel';
 import { ImageUploader } from '../ImageUploader';
 import { NotaViewerModal } from '../NotaViewerModal';
 
@@ -44,6 +46,7 @@ export function KasirExpenses({ expenses, branch, kasir }: KasirExpensesProps) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [savedNotice, setSavedNotice] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | ExpenseCategory>('ALL');
 
   const todayExpenses = useMemo(() => {
     return expenses.filter(
@@ -52,6 +55,11 @@ export function KasirExpenses({ expenses, branch, kasir }: KasirExpensesProps) {
         isTimestampInWIBDateRange(exp.tanggal, todayIso, todayIso)
     );
   }, [expenses, branch.id, todayIso]);
+
+  const filteredTodayExpenses = useMemo(() => {
+    if (categoryFilter === 'ALL') return todayExpenses;
+    return todayExpenses.filter((exp) => exp.kategori === categoryFilter);
+  }, [todayExpenses, categoryFilter]);
 
   const todayTotal = useMemo(() => {
     return todayExpenses
@@ -285,6 +293,45 @@ export function KasirExpenses({ expenses, branch, kasir }: KasirExpensesProps) {
             </span>
           </div>
 
+          {todayExpenses.length > 0 && (
+            <div className="mb-4">
+              <ExpandableFilterPanel
+                title="Filter Kategori"
+                ariaLabel="Filter Pengeluaran Hari Ini"
+                summary={buildFilterSummaryText([
+                  categoryFilter === 'ALL' ? 'Semua Kategori' : categoryFilter,
+                  `${filteredTodayExpenses.length} catatan`,
+                ])}
+                activeCount={categoryFilter !== 'ALL' ? 1 : 0}
+                onReset={() => setCategoryFilter('ALL')}
+              >
+                <div>
+                  <label
+                    htmlFor="kasir-exp-filter-cat"
+                    className="block text-xs font-bold text-neutral-600 mb-1"
+                  >
+                    Kategori Pengeluaran
+                  </label>
+                  <select
+                    id="kasir-exp-filter-cat"
+                    value={categoryFilter}
+                    onChange={(e) =>
+                      setCategoryFilter(e.target.value as 'ALL' | ExpenseCategory)
+                    }
+                    className="w-full sm:w-64 min-h-[40px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3 py-1.5 text-sm font-bold"
+                  >
+                    <option value="ALL">Semua Kategori</option>
+                    {EXPENSE_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </ExpandableFilterPanel>
+            </div>
+          )}
+
           {todayExpenses.length === 0 ? (
             <div className="py-10 text-center border-[0.4px] border-dashed border-neutral-300 rounded-lg bg-[#FFFDF5]">
               <p className="text-base font-extrabold text-[#222222]">
@@ -294,9 +341,18 @@ export function KasirExpenses({ expenses, branch, kasir }: KasirExpensesProps) {
                 Isi form Catat Pengeluaran di samping untuk mencatat biaya operasional cabang.
               </p>
             </div>
+          ) : filteredTodayExpenses.length === 0 ? (
+            <div className="py-10 text-center border-[0.4px] border-dashed border-neutral-300 rounded-lg bg-[#FFFDF5]">
+              <p className="text-base font-extrabold text-[#222222]">
+                Tidak ada pengeluaran di kategori ini
+              </p>
+              <p className="mt-1 text-sm text-neutral-600">
+                Ubah atau reset filter kategori untuk melihat pengeluaran lainnya hari ini.
+              </p>
+            </div>
           ) : (
             <div className="space-y-3">
-              {todayExpenses.map((exp) => {
+              {filteredTodayExpenses.map((exp) => {
                 const cancelled = exp.status === 'dibatalkan';
                 return (
                   <div

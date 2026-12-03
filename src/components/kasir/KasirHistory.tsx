@@ -2,12 +2,14 @@ import { useMemo, useState } from 'react';
 import { Moon, Receipt, Sun } from 'lucide-react';
 import type { Branch, BrandSettings, ShiftId, Transaction } from '../../types/index';
 import { formatDateTimeWIB, formatRupiah, getWIBISODate, toDate } from '../../utils/format';
+import { buildFilterSummaryText } from '../../utils/filterUi';
 import {
   computeShiftOmzetSummary,
   getShiftShortLabel,
   resolveTransactionShift,
   SHIFT_OPTIONS,
 } from '../../utils/shift';
+import { ExpandableFilterPanel } from '../ExpandableFilterPanel';
 import { ReceiptModal } from '../ReceiptModal';
 
 interface KasirHistoryProps {
@@ -90,33 +92,47 @@ export function KasirHistory({ transactions, branch, brand }: KasirHistoryProps)
       </div>
 
       {/* Filter Shift */}
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter Shift Riwayat">
-        <button
-          type="button"
-          onClick={() => setShiftFilter('ALL')}
-          className={`min-h-[40px] rounded-lg border-[0.4px] border-[#222222] px-4 py-1.5 text-sm font-extrabold ${
-            shiftFilter === 'ALL'
-              ? 'bg-[#FFEB2B] text-[#222222]'
-              : 'bg-white text-[#222222] hover:bg-neutral-100'
-          }`}
-        >
-          Semua Shift
-        </button>
-        {SHIFT_OPTIONS.map((opt) => (
-          <button
-            key={opt.id}
-            type="button"
-            onClick={() => setShiftFilter(opt.id)}
-            className={`min-h-[40px] rounded-lg border-[0.4px] border-[#222222] px-4 py-1.5 text-sm font-extrabold ${
-              shiftFilter === opt.id
-                ? 'bg-[#FFEB2B] text-[#222222]'
-                : 'bg-white text-[#222222] hover:bg-neutral-100'
-            }`}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
+      <ExpandableFilterPanel
+        title="Filter Shift"
+        ariaLabel="Filter Shift Riwayat"
+        summary={buildFilterSummaryText([
+          shiftFilter === 'ALL' ? 'Semua Shift' : getShiftShortLabel(shiftFilter),
+          `${visibleTransactions.length} transaksi`,
+        ])}
+        activeCount={shiftFilter !== 'ALL' ? 1 : 0}
+        onReset={() => setShiftFilter('ALL')}
+      >
+        <div>
+          <div className="text-xs font-bold text-neutral-600 mb-2">Pilih Shift</div>
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter Shift Riwayat">
+            <button
+              type="button"
+              onClick={() => setShiftFilter('ALL')}
+              className={`min-h-[40px] rounded-lg border-[0.4px] border-[#222222] px-4 py-1.5 text-sm font-extrabold whitespace-nowrap ${
+                shiftFilter === 'ALL'
+                  ? 'bg-[#FFEB2B] text-[#222222]'
+                  : 'bg-white text-[#222222] hover:bg-[#FFFDF5]'
+              }`}
+            >
+              Semua Shift
+            </button>
+            {SHIFT_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setShiftFilter(opt.id)}
+                className={`min-h-[40px] rounded-lg border-[0.4px] border-[#222222] px-4 py-1.5 text-sm font-extrabold whitespace-nowrap ${
+                  shiftFilter === opt.id
+                    ? 'bg-[#FFEB2B] text-[#222222]'
+                    : 'bg-white text-[#222222] hover:bg-[#FFFDF5]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </ExpandableFilterPanel>
 
       {visibleTransactions.length === 0 ? (
         <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-10 text-center shadow-[0_2px_8px_rgba(34,34,34,0.08)]">

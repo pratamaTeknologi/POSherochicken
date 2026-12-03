@@ -1,10 +1,12 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Pencil, Plus, X } from 'lucide-react';
 import { getFirebaseErrorMessage } from '../../firebase/config';
 import { saveBranch, toggleBranchStatus } from '../../services/firestore';
 import type { AppUser, Branch, BranchStatus } from '../../types/index';
+import { buildFilterSummaryText } from '../../utils/filterUi';
 import { sanitizeBranchCode } from '../../utils/format';
 import { ConfirmModal } from '../ConfirmModal';
+import { ExpandableFilterPanel } from '../ExpandableFilterPanel';
 import { ImageUploader } from '../ImageUploader';
 
 interface BranchManagementProps {
@@ -26,6 +28,12 @@ export function BranchManagement({ branches, actor }: BranchManagementProps) {
 
   const [confirmTarget, setConfirmTarget] = useState<Branch | null>(null);
   const [toggling, setToggling] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | BranchStatus>('ALL');
+
+  const filteredBranches = useMemo(() => {
+    if (statusFilter === 'ALL') return branches;
+    return branches.filter((b) => b.status === statusFilter);
+  }, [branches, statusFilter]);
 
   const openAddModal = () => {
     setEditingBranch(null);
@@ -130,6 +138,43 @@ export function BranchManagement({ branches, actor }: BranchManagementProps) {
         </button>
       </div>
 
+      {branches.length > 0 && (
+        <ExpandableFilterPanel
+          title="Filter Cabang"
+          ariaLabel="Filter Status Cabang"
+          summary={buildFilterSummaryText([
+            statusFilter === 'ALL'
+              ? 'Semua Status'
+              : statusFilter === 'aktif'
+              ? 'Aktif'
+              : 'Nonaktif',
+            `${filteredBranches.length} cabang`,
+          ])}
+          activeCount={statusFilter !== 'ALL' ? 1 : 0}
+          onReset={() => setStatusFilter('ALL')}
+        >
+          <div>
+            <div className="text-xs font-bold text-neutral-600 mb-2">Status Cabang</div>
+            <div className="flex flex-wrap gap-2">
+              {(['ALL', 'aktif', 'nonaktif'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`min-h-[40px] rounded-lg border-[0.4px] border-[#222222] px-4 py-1.5 text-sm font-bold whitespace-nowrap ${
+                    statusFilter === st
+                      ? 'bg-[#FFEB2B] text-[#222222]'
+                      : 'bg-white text-[#222222] hover:bg-[#FFFDF5]'
+                  }`}
+                >
+                  {st === 'ALL' ? 'Semua Status' : st === 'aktif' ? 'Aktif' : 'Nonaktif'}
+                </button>
+              ))}
+            </div>
+          </div>
+        </ExpandableFilterPanel>
+      )}
+
       {branches.length === 0 ? (
         <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-10 text-center shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
           <h2 className="text-xl font-extrabold text-[#222222]">Belum ada cabang</h2>
@@ -145,9 +190,16 @@ export function BranchManagement({ branches, actor }: BranchManagementProps) {
             <span>Tambah Cabang</span>
           </button>
         </div>
+      ) : filteredBranches.length === 0 ? (
+        <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-10 text-center shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
+          <h2 className="text-lg font-extrabold text-[#222222]">Tidak ada cabang yang cocok</h2>
+          <p className="mt-1 text-sm text-neutral-600">
+            Ubah atau reset filter status untuk melihat cabang lainnya.
+          </p>
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {branches.map((branch) => (
+          {filteredBranches.map((branch) => (
             <div
               key={branch.id}
               className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-5 flex flex-col justify-between gap-4 shadow-[0_2px_8px_rgba(34,34,34,0.08)]"
