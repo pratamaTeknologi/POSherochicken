@@ -2,8 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   Activity,
   BarChart3,
-  Calculator,
+  BookOpen,
   Building2,
+  Calculator,
   CalendarCheck,
   ChevronDown,
   ChevronRight,
@@ -23,26 +24,19 @@ import {
   X,
 } from 'lucide-react';
 import type { AppUser, BrandSettings } from '../../types/index';
+import {
+  EMPLOYEE_SUBMENU_ITEMS,
+  getAdminTabTitle,
+  HPP_SUBMENU_ITEMS,
+  isEmployeeTab,
+  isHppTab,
+  type AdminTab,
+} from '../../utils/adminNav';
 import { BrandLogo } from '../BrandLogo';
 import { HeaderClock } from '../HeaderClock';
 import { PWAInstallButton } from '../PWAInstallButton';
 
-export type AdminTab =
-  | 'dashboard'
-  | 'menus'
-  | 'hpp'
-  | 'branches'
-  | 'employees'
-  | 'attendance'
-  | 'cleanliness'
-  | 'expenses'
-  | 'reports'
-  | 'profitloss'
-  | 'stocks'
-  | 'brand'
-  | 'logs'
-  | 'password'
-  | 'help';
+export type { AdminTab };
 
 interface AdminLayoutProps {
   activeTab: AdminTab;
@@ -53,20 +47,24 @@ interface AdminLayoutProps {
   children: ReactNode;
 }
 
-const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: typeof BarChart3 }> = [
-  { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
-  { id: 'menus', label: 'Kelola Menu', icon: UtensilsCrossed },
-  { id: 'hpp', label: 'HPP & Resep', icon: Calculator },
-  { id: 'branches', label: 'Kelola Cabang', icon: Building2 },
-  { id: 'employees', label: 'Kelola Karyawan', icon: Users },
-  { id: 'expenses', label: 'Pengeluaran', icon: Wallet },
-  { id: 'reports', label: 'Laporan Penjualan', icon: ClipboardList },
-  { id: 'profitloss', label: 'Laporan Laba Rugi', icon: TrendingUp },
-  { id: 'stocks', label: 'Monitoring Stok', icon: Package },
-  { id: 'brand', label: 'Pengaturan Brand', icon: Settings },
-  { id: 'logs', label: 'Log Aktivitas', icon: Activity },
-  { id: 'password', label: 'Ganti Password', icon: KeyRound },
-  { id: 'help', label: 'Bantuan', icon: HelpCircle },
+type NavEntry =
+  | { kind: 'item'; id: AdminTab; label: string; icon: typeof BarChart3 }
+  | { kind: 'group'; id: 'hpp' | 'employees'; label: string; icon: typeof BarChart3 };
+
+const NAV_ENTRIES: NavEntry[] = [
+  { kind: 'item', id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
+  { kind: 'item', id: 'menus', label: 'Kelola Menu', icon: UtensilsCrossed },
+  { kind: 'group', id: 'hpp', label: 'HPP', icon: Calculator },
+  { kind: 'item', id: 'branches', label: 'Kelola Cabang', icon: Building2 },
+  { kind: 'group', id: 'employees', label: 'Kelola Karyawan', icon: Users },
+  { kind: 'item', id: 'expenses', label: 'Pengeluaran', icon: Wallet },
+  { kind: 'item', id: 'reports', label: 'Laporan Penjualan', icon: ClipboardList },
+  { kind: 'item', id: 'profitloss', label: 'Laporan Laba Rugi', icon: TrendingUp },
+  { kind: 'item', id: 'stocks', label: 'Monitoring Stok', icon: Package },
+  { kind: 'item', id: 'brand', label: 'Pengaturan Brand', icon: Settings },
+  { kind: 'item', id: 'logs', label: 'Log Aktivitas', icon: Activity },
+  { kind: 'item', id: 'password', label: 'Ganti Password', icon: KeyRound },
+  { kind: 'item', id: 'help', label: 'Bantuan', icon: HelpCircle },
 ];
 
 export function AdminLayout({
@@ -78,22 +76,19 @@ export function AdminLayout({
   children,
 }: AdminLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [employeeMenuOpen, setEmployeeMenuOpen] = useState(
-    activeTab === 'employees' || activeTab === 'attendance' || activeTab === 'cleanliness'
-  );
+  const [hppMenuOpen, setHppMenuOpen] = useState(isHppTab(activeTab));
+  const [employeeMenuOpen, setEmployeeMenuOpen] = useState(isEmployeeTab(activeTab));
 
   useEffect(() => {
-    if (activeTab === 'employees' || activeTab === 'attendance' || activeTab === 'cleanliness') {
+    if (isHppTab(activeTab)) {
+      setHppMenuOpen(true);
+    }
+    if (isEmployeeTab(activeTab)) {
       setEmployeeMenuOpen(true);
     }
   }, [activeTab]);
 
-  const currentTitle =
-    activeTab === 'attendance'
-      ? 'Absensi'
-      : activeTab === 'cleanliness'
-        ? 'Absensi Kebersihan'
-        : (NAV_ITEMS.find((n) => n.id === activeTab)?.label ?? 'Dashboard');
+  const currentTitle = getAdminTabTitle(activeTab);
 
   const handleNavClick = (tab: AdminTab) => {
     onSelectTab(tab);
@@ -101,13 +96,63 @@ export function AdminLayout({
   };
 
   const renderNavItems = () =>
-    NAV_ITEMS.map((item) => {
-      const Icon = item.icon;
-      if (item.id === 'employees') {
-        const groupActive =
-          activeTab === 'employees' || activeTab === 'attendance' || activeTab === 'cleanliness';
+    NAV_ENTRIES.map((entry) => {
+      const Icon = entry.icon;
+
+      if (entry.kind === 'group' && entry.id === 'hpp') {
+        const groupActive = isHppTab(activeTab);
         return (
-          <div key={item.id}>
+          <div key={entry.id}>
+            <button
+              type="button"
+              onClick={() => setHppMenuOpen((prev) => !prev)}
+              aria-expanded={hppMenuOpen}
+              className={`w-full min-h-[44px] flex items-center justify-between gap-3 rounded-lg px-3.5 py-2.5 text-sm font-bold text-left whitespace-nowrap ${
+                groupActive && !hppMenuOpen
+                  ? 'bg-neutral-800 text-[#FFEB2B] border-[0.4px] border-[#FFEB2B]/60'
+                  : 'text-white hover:bg-neutral-800 border-[0.4px] border-transparent'
+              }`}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <Icon className="h-5 w-5 shrink-0" />
+                <span>{entry.label}</span>
+              </span>
+              {hppMenuOpen ? (
+                <ChevronDown className="h-4 w-4 shrink-0" />
+              ) : (
+                <ChevronRight className="h-4 w-4 shrink-0" />
+              )}
+            </button>
+            {hppMenuOpen && (
+              <div className="ml-5 pl-2.5 border-l-[0.4px] border-neutral-600 mt-1 space-y-1">
+                {HPP_SUBMENU_ITEMS.map((sub) => {
+                  const SubIcon = sub.id === 'hpp-ingredients' ? Package : BookOpen;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => handleNavClick(sub.id)}
+                      className={`w-full min-h-[38px] flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-bold text-left whitespace-nowrap ${
+                        activeTab === sub.id
+                          ? 'bg-[#FFEB2B] text-[#222222] border-[0.4px] border-[#FFEB2B]'
+                          : 'text-neutral-200 hover:bg-neutral-800 border-[0.4px] border-transparent'
+                      }`}
+                    >
+                      <SubIcon className="h-4 w-4 shrink-0" />
+                      <span>{sub.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      if (entry.kind === 'group' && entry.id === 'employees') {
+        const groupActive = isEmployeeTab(activeTab);
+        return (
+          <div key={entry.id}>
             <button
               type="button"
               onClick={() => setEmployeeMenuOpen((prev) => !prev)}
@@ -120,7 +165,7 @@ export function AdminLayout({
             >
               <span className="flex items-center gap-3 min-w-0">
                 <Icon className="h-5 w-5 shrink-0" />
-                <span>{item.label}</span>
+                <span>{entry.label}</span>
               </span>
               {employeeMenuOpen ? (
                 <ChevronDown className="h-4 w-4 shrink-0" />
@@ -130,54 +175,43 @@ export function AdminLayout({
             </button>
             {employeeMenuOpen && (
               <div className="ml-5 pl-2.5 border-l-[0.4px] border-neutral-600 mt-1 space-y-1">
-                <button
-                  type="button"
-                  onClick={() => handleNavClick('employees')}
-                  className={`w-full min-h-[38px] flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-bold text-left whitespace-nowrap ${
-                    activeTab === 'employees'
-                      ? 'bg-[#FFEB2B] text-[#222222] border-[0.4px] border-[#FFEB2B]'
-                      : 'text-neutral-200 hover:bg-neutral-800 border-[0.4px] border-transparent'
-                  }`}
-                >
-                  <UserCheck className="h-4 w-4 shrink-0" />
-                  <span>Data Karyawan</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleNavClick('attendance')}
-                  className={`w-full min-h-[38px] flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-bold text-left whitespace-nowrap ${
-                    activeTab === 'attendance'
-                      ? 'bg-[#FFEB2B] text-[#222222] border-[0.4px] border-[#FFEB2B]'
-                      : 'text-neutral-200 hover:bg-neutral-800 border-[0.4px] border-transparent'
-                  }`}
-                >
-                  <CalendarCheck className="h-4 w-4 shrink-0" />
-                  <span>Absensi</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleNavClick('cleanliness')}
-                  className={`w-full min-h-[38px] flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-bold text-left whitespace-nowrap ${
-                    activeTab === 'cleanliness'
-                      ? 'bg-[#FFEB2B] text-[#222222] border-[0.4px] border-[#FFEB2B]'
-                      : 'text-neutral-200 hover:bg-neutral-800 border-[0.4px] border-transparent'
-                  }`}
-                >
-                  <ClipboardCheck className="h-4 w-4 shrink-0" />
-                  <span>Absensi Kebersihan</span>
-                </button>
+                {EMPLOYEE_SUBMENU_ITEMS.map((sub) => {
+                  const SubIcon =
+                    sub.id === 'employees'
+                      ? UserCheck
+                      : sub.id === 'attendance'
+                        ? CalendarCheck
+                        : ClipboardCheck;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => handleNavClick(sub.id)}
+                      className={`w-full min-h-[38px] flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-bold text-left whitespace-nowrap ${
+                        activeTab === sub.id
+                          ? 'bg-[#FFEB2B] text-[#222222] border-[0.4px] border-[#FFEB2B]'
+                          : 'text-neutral-200 hover:bg-neutral-800 border-[0.4px] border-transparent'
+                      }`}
+                    >
+                      <SubIcon className="h-4 w-4 shrink-0" />
+                      <span>{sub.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
         );
       }
 
-      const active = activeTab === item.id;
+      if (entry.kind !== 'item') return null;
+
+      const active = activeTab === entry.id;
       return (
         <button
-          key={item.id}
+          key={entry.id}
           type="button"
-          onClick={() => handleNavClick(item.id)}
+          onClick={() => handleNavClick(entry.id)}
           className={`w-full min-h-[44px] flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-bold text-left whitespace-nowrap ${
             active
               ? 'bg-[#FFEB2B] text-[#222222] border-[0.4px] border-[#FFEB2B]'
@@ -185,7 +219,7 @@ export function AdminLayout({
           }`}
         >
           <Icon className="h-5 w-5 shrink-0" />
-          <span>{item.label}</span>
+          <span>{entry.label}</span>
         </button>
       );
     });

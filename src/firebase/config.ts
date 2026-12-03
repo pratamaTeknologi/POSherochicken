@@ -14,6 +14,7 @@ import {
   persistentMultipleTabManager,
 } from 'firebase/firestore';
 import firebaseAppletConfig from '../../firebase-applet-config.json';
+import { formatUserFriendlyError } from '../utils/errorMessages';
 
 export const firebaseConfig = {
   apiKey: firebaseAppletConfig.apiKey,
@@ -143,39 +144,5 @@ export function handleFirestoreError(
 }
 
 export function getFirebaseErrorMessage(error: unknown): string {
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String((error as { code: unknown }).code)
-      : '';
-  const msg = error instanceof Error ? error.message : String(error ?? '');
-
-  if (
-    code === 'auth/invalid-credential' ||
-    code === 'auth/wrong-password' ||
-    code === 'auth/user-not-found'
-  ) {
-    return 'Email atau password salah';
-  }
-  if (code === 'auth/email-already-in-use') {
-    return 'Email sudah terdaftar. Gunakan email lain.';
-  }
-  if (code === 'auth/weak-password') {
-    return 'Password terlalu lemah. Minimal 8 karakter.';
-  }
-  if (code === 'auth/invalid-email') {
-    return 'Format email tidak valid.';
-  }
-  if (code === 'auth/too-many-requests') {
-    return 'Terlalu banyak percobaan login. Tunggu beberapa saat lalu coba lagi.';
-  }
-  if (code === 'auth/network-request-failed' || msg.includes('the client is offline')) {
-    return 'Tidak ada koneksi internet';
-  }
-  if (code === 'auth/operation-not-allowed') {
-    return 'Login Email/Password belum diaktifkan di Firebase Authentication Console.';
-  }
-  if (code === 'permission-denied' || msg.includes('Missing or insufficient permissions')) {
-    return 'Akses ditolak oleh aturan keamanan Firestore (firestore.rules). Pastikan firestore.rules sudah diterapkan.';
-  }
-  return msg || 'Terjadi kesalahan sistem. Silakan coba lagi.';
+  return formatUserFriendlyError(error);
 }

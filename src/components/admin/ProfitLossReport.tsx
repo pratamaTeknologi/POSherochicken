@@ -261,8 +261,8 @@ export function ProfitLossReport({
             <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
             <span>
               {stats.hppCoverage.missingQty} dari {stats.hppCoverage.totalQty} porsi terjual belum
-              punya HPP karena menunya belum punya resep. Sampai resep diatur di menu HPP &amp;
-              Resep, HPP tercatat lebih kecil dan laba lebih besar dari seharusnya.
+              punya HPP karena menunya belum punya resep. Sampai resep diatur di menu HPP Resep,
+              HPP tercatat lebih kecil dan laba lebih besar dari seharusnya.
             </span>
           </p>
         )}

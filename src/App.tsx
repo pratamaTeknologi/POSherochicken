@@ -72,7 +72,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
   state: ErrorBoundaryState = { hasError: false, message: '' };
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { hasError: true, message: error.message || 'Terjadi kesalahan aplikasi.' };
+    return { hasError: true, message: getFirebaseErrorMessage(error) };
   }
 
   render() {
@@ -163,7 +163,7 @@ function HeroChickenApp() {
           if (!profile) {
             await logoutUser();
             setCurrentUser(null);
-            setAuthError('Data pengguna belum terdaftar di Firestore.');
+            setAuthError('Data pengguna tidak ditemukan. Hubungi admin.');
           } else if (profile.status !== 'aktif') {
             await logoutUser();
             setCurrentUser(null);
@@ -212,7 +212,7 @@ function HeroChickenApp() {
     }
 
     const handleErr = (err: Error) => {
-      setDataError(err.message);
+      setDataError(getFirebaseErrorMessage(err));
     };
 
     const unsubs = [
@@ -339,8 +339,23 @@ function HeroChickenApp() {
           />
         )}
         {adminTab === 'menus' && <MenuManagement menus={menus} actor={currentUser} />}
-        {adminTab === 'hpp' && (
-          <HppManagement menus={menus} ingredients={ingredients} actor={currentUser} />
+        {adminTab === 'hpp-ingredients' && (
+          <HppManagement
+            section="ingredients"
+            menus={menus}
+            ingredients={ingredients}
+            actor={currentUser}
+            onNavigate={setAdminTab}
+          />
+        )}
+        {adminTab === 'hpp-recipes' && (
+          <HppManagement
+            section="recipes"
+            menus={menus}
+            ingredients={ingredients}
+            actor={currentUser}
+            onNavigate={setAdminTab}
+          />
         )}
         {adminTab === 'branches' && <BranchManagement branches={branches} actor={currentUser} />}
         {adminTab === 'employees' && (

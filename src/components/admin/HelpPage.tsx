@@ -143,9 +143,9 @@ export function HelpPage({
             </p>
           </div>
           <div className="rounded-lg border-[0.4px] border-[#222222]/40 bg-[#FFFDF5] p-4 space-y-1.5">
-            <div className="text-sm font-extrabold text-[#222222]">4. HPP & Resep</div>
+            <div className="text-sm font-extrabold text-[#222222]">4. HPP (Bahan Baku &amp; Resep)</div>
             <p className="text-xs text-neutral-700 leading-relaxed">
-              Di menu HPP &amp; Resep, catat harga beli bahan baku lalu atur resep tiap menu. HPP tersimpan di setiap transaksi. Laba Kotor = Omzet - HPP, dan Laba Bersih = Laba Kotor - biaya operasional (pengeluaran selain Bahan Baku).
+              Di menu HPP Bahan Baku, catat harga beli bahan baku, lalu atur resep tiap menu di menu HPP Resep. HPP tersimpan di setiap transaksi. Laba Kotor = Omzet - HPP, dan Laba Bersih = Laba Kotor - biaya operasional (pengeluaran selain Bahan Baku).
             </p>
           </div>
         </div>

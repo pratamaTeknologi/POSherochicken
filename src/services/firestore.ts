@@ -300,7 +300,7 @@ export async function loginWithEmail(
         }
       } else {
         await signOut(auth).catch(() => undefined);
-        throw new Error('Data profil pengguna tidak ditemukan di Firestore.');
+        throw new Error('Data pengguna tidak ditemukan. Hubungi admin.');
       }
     } else {
       profile = snap.data() as AppUser;

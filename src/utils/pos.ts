@@ -155,6 +155,7 @@ export interface DashboardStats {
   periodRevenue: number;
   periodExpense: number; // seluruh pengeluaran aktif (termasuk pembelian Bahan Baku)
   periodHpp: number;
+  periodGrossProfit: number; // Laba Kotor = Omzet - HPP
   periodOperationalExpense: number; // pengeluaran selain Bahan Baku
   periodProfit: number; // Laba Bersih = Omzet - HPP - Biaya Operasional
   periodCount: number;
@@ -354,6 +355,7 @@ export function computeDashboardStats(
     periodRevenue,
     periodExpense,
     periodHpp,
+    periodGrossProfit: periodRevenue - periodHpp,
     periodOperationalExpense,
     periodProfit: periodRevenue - periodHpp - periodOperationalExpense,
     periodCount,

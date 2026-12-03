@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { AlertTriangle, BookOpen, Package, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { getFirebaseErrorMessage } from '../../firebase/config';
 import {
   deleteIngredient,
@@ -8,6 +8,7 @@ import {
   toggleIngredientActive,
 } from '../../services/firestore';
 import type { AppUser, Ingredient, MenuItem, RecipeItem } from '../../types/index';
+import type { AdminTab } from '../../utils/adminNav';
 import { formatAngka, formatRupiah, parseRupiahInput } from '../../utils/format';
 import {
   calcIngredientUnitCost,
@@ -22,13 +23,15 @@ import {
 } from '../../utils/hpp';
 import { ConfirmModal } from '../ConfirmModal';
 
+export type HppSection = 'ingredients' | 'recipes';
+
 interface HppManagementProps {
+  section: HppSection;
   menus: MenuItem[];
   ingredients: Ingredient[];
   actor: AppUser;
+  onNavigate?: (tab: AdminTab) => void;
 }
-
-type HppTab = 'menu' | 'bahan';
 
 const CARD = 'rounded-lg border-[0.4px] border-[#222222]/50 bg-white shadow-[0_2px_8px_rgba(34,34,34,0.08)]';
 const INPUT = 'w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-3.5 py-2 text-base';
@@ -48,52 +51,34 @@ function parseDecimal(raw: string): number {
   return Number(cleaned);
 }
 
-export function HppManagement({ menus, ingredients, actor }: HppManagementProps) {
-  const [tab, setTab] = useState<HppTab>('menu');
+export function HppManagement({
+  section,
+  menus,
+  ingredients,
+  actor,
+  onNavigate,
+}: HppManagementProps) {
+  const goToIngredients = () => onNavigate?.('hpp-ingredients');
 
   return (
     <div className="space-y-5">
-      <div className={`${CARD} p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3`}>
-        <div>
-          <h1 className="text-lg font-extrabold text-[#222222]">HPP (Harga Pokok Penjualan)</h1>
-          <p className="text-sm text-neutral-600">
-            Atur harga bahan baku pusat dan resep tiap menu. HPP dihitung otomatis dan disimpan
-            pada setiap transaksi untuk laporan Laba Rugi.
-          </p>
-        </div>
-        <div className="flex gap-2" role="tablist" aria-label="Bagian HPP">
-          {(
-            [
-              { id: 'menu', label: 'Analisa Menu', icon: BookOpen },
-              { id: 'bahan', label: 'Bahan Baku', icon: Package },
-            ] as Array<{ id: HppTab; label: string; icon: typeof BookOpen }>
-          ).map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.id}
-                onClick={() => setTab(t.id)}
-                className={`min-h-[44px] inline-flex items-center gap-2 rounded-lg border-[0.4px] border-[#222222] px-4 py-2 text-sm font-extrabold whitespace-nowrap ${
-                  tab === t.id ? 'bg-[#FFEB2B] text-[#222222]' : 'bg-white text-[#222222] hover:bg-[#FFFDF5]'
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
-        </div>
+      <div className={`${CARD} p-4`}>
+        <h2 className="text-base sm:text-lg font-extrabold text-[#222222]">
+          {section === 'ingredients' ? 'Master Bahan Baku Pusat' : 'Analisa HPP & Resep Menu'}
+        </h2>
+        <p className="text-sm text-neutral-600 mt-0.5">
+          {section === 'ingredients'
+            ? 'Catat bahan baku dan harga belinya untuk menghitung biaya per satuan pakai secara otomatis.'
+            : 'Atur komposisi resep tiap menu serta pantau food cost dan margin. HPP tersimpan otomatis di setiap transaksi untuk laporan Laba Rugi.'}
+        </p>
       </div>
 
-      {tab === 'menu' ? (
+      {section === 'recipes' ? (
         <MenuHppTab
           menus={menus}
           ingredients={ingredients}
           actor={actor}
-          onGoToIngredients={() => setTab('bahan')}
+          onGoToIngredients={goToIngredients}
         />
       ) : (
         <IngredientTab menus={menus} ingredients={ingredients} actor={actor} />
@@ -189,7 +174,7 @@ function MenuHppTab({
             onClick={onGoToIngredients}
             className="min-h-[40px] rounded-lg border-[0.4px] border-[#222222] bg-[#FFEB2B] px-4 py-2 text-sm font-extrabold text-[#222222] hover:bg-[#FFB81C] whitespace-nowrap"
           >
-            Kelola Bahan Baku
+            Buka HPP Bahan Baku
           </button>
         </div>
       )}
@@ -306,6 +291,10 @@ function MenuHppTab({
           menu={recipeMenu}
           ingredients={ingredients}
           actor={actor}
+          onGoToIngredients={() => {
+            setRecipeMenu(null);
+            onGoToIngredients();
+          }}
           onClose={() => setRecipeMenu(null)}
         />
       )}
@@ -323,11 +312,13 @@ function RecipeModal({
   menu,
   ingredients,
   actor,
+  onGoToIngredients,
   onClose,
 }: {
   menu: MenuItem;
   ingredients: Ingredient[];
   actor: AppUser;
+  onGoToIngredients: () => void;
   onClose: () => void;
 }) {
   const ingredientMap = useMemo(() => new Map(ingredients.map((i) => [i.id, i])), [ingredients]);
@@ -441,8 +432,17 @@ function RecipeModal({
         )}
 
         {selectable.length === 0 ? (
-          <div className="rounded-lg border-[0.4px] border-dashed border-neutral-300 bg-[#FFFDF5] p-6 text-center text-sm font-bold text-[#222222]">
-            Belum ada bahan baku aktif. Tambahkan di tab Bahan Baku terlebih dahulu.
+          <div className="rounded-lg border-[0.4px] border-dashed border-neutral-300 bg-[#FFFDF5] p-6 text-center space-y-3">
+            <p className="text-sm font-bold text-[#222222]">
+              Belum ada bahan baku aktif. Tambahkan di menu HPP Bahan Baku terlebih dahulu.
+            </p>
+            <button
+              type="button"
+              onClick={onGoToIngredients}
+              className="min-h-[40px] rounded-lg border-[0.4px] border-[#222222] bg-[#FFEB2B] px-4 py-2 text-sm font-extrabold text-[#222222] hover:bg-[#FFB81C] whitespace-nowrap"
+            >
+              Buka HPP Bahan Baku
+            </button>
           </div>
         ) : (
           <form onSubmit={handleSave} className="space-y-4">
