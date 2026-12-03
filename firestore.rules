@@ -106,14 +106,36 @@ service cloud.firestore {
 
     function isValidMenu(data) {
       return data.keys().hasAll(['id', 'nama', 'kategori', 'harga', 'levelPedasTersedia', 'tersedia'])
-        && data.keys().hasOnly(['id', 'nama', 'kategori', 'harga', 'levelPedasTersedia', 'tersedia', 'foto', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'nama', 'kategori', 'harga', 'levelPedasTersedia', 'tersedia', 'foto', 'createdAt',
+          'resep', 'hpp', 'hppUpdatedAt'
+        ])
         && isValidId(data.id)
         && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 120
         && data.kategori is string && data.kategori.size() >= 1 && data.kategori.size() <= 60
         && data.harga is number && data.harga > 0
         && data.levelPedasTersedia is list && data.levelPedasTersedia.size() <= 20
         && (!('foto' in data) || (data.foto is string && data.foto.size() <= 80000))
+        && (!('resep' in data) || (data.resep is list && data.resep.size() <= 50))
+        && (!('hpp' in data) || (data.hpp is number && data.hpp >= 0))
         && data.tersedia is bool;
+    }
+
+    // Master bahan baku untuk perhitungan HPP (harga pusat)
+    function isValidIngredient(data) {
+      return data.keys().hasAll(['id', 'nama', 'satuanBeli', 'hargaBeli', 'isiPerSatuanBeli', 'satuanPakai', 'hargaPerSatuanPakai', 'aktif'])
+        && data.keys().hasOnly([
+          'id', 'nama', 'satuanBeli', 'hargaBeli', 'isiPerSatuanBeli', 'satuanPakai',
+          'hargaPerSatuanPakai', 'aktif', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 120
+        && data.satuanBeli is string && data.satuanBeli.size() >= 1 && data.satuanBeli.size() <= 40
+        && data.hargaBeli is number && data.hargaBeli > 0
+        && data.isiPerSatuanBeli is number && data.isiPerSatuanBeli > 0
+        && data.satuanPakai is string && data.satuanPakai.size() >= 1 && data.satuanPakai.size() <= 40
+        && data.hargaPerSatuanPakai is number && data.hargaPerSatuanPakai >= 0
+        && data.aktif is bool;
     }
 
     function isValidCounter(data) {
@@ -131,7 +153,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'nomorTransaksi', 'branchId', 'branchNama', 'kasirId', 'kasirNama', 'shift',
-          'items', 'total', 'metodeBayar', 'uangDiterima', 'kembalian', 'status',
+          'items', 'total', 'totalHpp', 'metodeBayar', 'uangDiterima', 'kembalian', 'status',
           'alasanBatal', 'dibatalkanOleh', 'dibatalkanAt', 'createdAt'
         ])
         && isValidId(data.id)
@@ -143,6 +165,7 @@ service cloud.firestore {
         && (!('shift' in data) || data.shift in ['shift1', 'shift2'])
         && data.items is list && data.items.size() >= 1 && data.items.size() <= 100
         && data.total is number && data.total > 0
+        && (!('totalHpp' in data) || (data.totalHpp is number && data.totalHpp >= 0))
         && data.metodeBayar in ['Cash', 'QRIS', 'Debit']
         && data.uangDiterima is number && data.uangDiterima >= data.total
         && data.kembalian is number && data.kembalian >= 0
@@ -334,6 +357,16 @@ service cloud.firestore {
       allow get, list: if isActiveUser();
       allow create, update: if isAdmin() && isValidId(menuId) && isValidMenu(incoming()) && incoming().id == menuId;
       allow delete: if isAdmin() && isValidId(menuId);
+    }
+
+    // Ingredients collection (HPP master bahan baku): admin only
+    match /ingredients/{ingredientId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(ingredientId)
+        && isValidIngredient(incoming())
+        && incoming().id == ingredientId;
+      allow delete: if isAdmin() && isValidId(ingredientId);
     }
 
     // Atomic sequence counters for transaction numbering

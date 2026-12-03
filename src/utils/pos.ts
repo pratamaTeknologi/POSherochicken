@@ -23,6 +23,7 @@ import {
   resolveTransactionShift,
   type ShiftOmzetSummary,
 } from './shift';
+import { computeTransactionHpp, isRawMaterialExpense } from './hpp';
 
 export function buildCartKey(menuId: string, levelPedas: string, catatan: string): string {
   return `${menuId}__${levelPedas.trim()}__${catatan.trim().toLowerCase()}`;
@@ -60,6 +61,8 @@ export function addToCart(
       levelPedas: cleanLevel,
       catatan: cleanNote,
       subtotal: menu.harga,
+      // Snapshot HPP per porsi saat item masuk keranjang (0 = menu belum punya resep)
+      hpp: typeof menu.hpp === 'number' && menu.hpp > 0 ? menu.hpp : 0,
     },
   ];
 }
@@ -150,8 +153,10 @@ export function calculateCashChange(
 
 export interface DashboardStats {
   periodRevenue: number;
-  periodExpense: number;
-  periodProfit: number;
+  periodExpense: number; // seluruh pengeluaran aktif (termasuk pembelian Bahan Baku)
+  periodHpp: number;
+  periodOperationalExpense: number; // pengeluaran selain Bahan Baku
+  periodProfit: number; // Laba Bersih = Omzet - HPP - Biaya Operasional
   periodCount: number;
   activeBranchCount: number;
   lowStockCount: number;
@@ -166,6 +171,8 @@ export interface DashboardStats {
     periodCount: number;
     periodRevenue: number;
     periodExpense: number;
+    periodHpp: number;
+    periodOperationalExpense: number;
     periodProfit: number;
   }>;
 }
@@ -177,8 +184,10 @@ export function computeDashboardStats(
   referenceDate: Date = new Date(),
   expenses: Expense[] = [],
   startIso?: string,
-  endIso?: string
+  endIso?: string,
+  menus: MenuItem[] = []
 ): DashboardStats {
+  const menuMap = new Map(menus.map((m) => [m.id, m]));
   const defaultWeek = getWIBDashboardPresetRange('week', referenceDate);
   const resolvedStart = startIso || defaultWeek.startDate;
   const resolvedEnd = endIso || defaultWeek.endDate;
@@ -190,10 +199,14 @@ export function computeDashboardStats(
 
   let periodRevenue = 0;
   let periodExpense = 0;
+  let periodOperationalExpense = 0;
+  let periodHpp = 0;
   let periodCount = 0;
 
   const branchRev = new Map<string, number>();
   const branchExp = new Map<string, number>();
+  const branchOpExp = new Map<string, number>();
+  const branchHpp = new Map<string, number>();
   const branchCnt = new Map<string, number>();
   const menuStats = new Map<string, { nama: string; qty: number; revenue: number }>();
 
@@ -203,6 +216,10 @@ export function computeDashboardStats(
     }
     periodExpense += exp.nominal;
     branchExp.set(exp.branchId, (branchExp.get(exp.branchId) ?? 0) + exp.nominal);
+    if (!isRawMaterialExpense(exp)) {
+      periodOperationalExpense += exp.nominal;
+      branchOpExp.set(exp.branchId, (branchOpExp.get(exp.branchId) ?? 0) + exp.nominal);
+    }
   }
 
   // Decide chart granularity based on range span
@@ -276,6 +293,9 @@ export function computeDashboardStats(
     periodCount += 1;
     branchRev.set(tx.branchId, (branchRev.get(tx.branchId) ?? 0) + tx.total);
     branchCnt.set(tx.branchId, (branchCnt.get(tx.branchId) ?? 0) + 1);
+    const txHpp = computeTransactionHpp(tx, menuMap).totalHpp;
+    periodHpp += txHpp;
+    branchHpp.set(tx.branchId, (branchHpp.get(tx.branchId) ?? 0) + txHpp);
 
     let bucketKey: string | undefined;
     if (chartGranularity === 'day') {
@@ -314,6 +334,8 @@ export function computeDashboardStats(
     .map((b) => {
       const rev = branchRev.get(b.id) ?? 0;
       const exp = branchExp.get(b.id) ?? 0;
+      const hpp = branchHpp.get(b.id) ?? 0;
+      const opExp = branchOpExp.get(b.id) ?? 0;
       return {
         branchId: b.id,
         branchNama: b.nama,
@@ -321,7 +343,9 @@ export function computeDashboardStats(
         periodCount: branchCnt.get(b.id) ?? 0,
         periodRevenue: rev,
         periodExpense: exp,
-        periodProfit: rev - exp,
+        periodHpp: hpp,
+        periodOperationalExpense: opExp,
+        periodProfit: rev - hpp - opExp,
       };
     })
     .sort((a, b) => b.periodRevenue - a.periodRevenue || b.periodCount - a.periodCount);
@@ -329,7 +353,9 @@ export function computeDashboardStats(
   return {
     periodRevenue,
     periodExpense,
-    periodProfit: periodRevenue - periodExpense,
+    periodHpp,
+    periodOperationalExpense,
+    periodProfit: periodRevenue - periodHpp - periodOperationalExpense,
     periodCount,
     activeBranchCount: branches.filter((b) => b.status === 'aktif').length,
     lowStockCount: stocks.filter((s) => s.status === 'menipis' || s.status === 'habis').length,
@@ -400,15 +426,29 @@ export function exportTransactionsToCsv(
 
 export interface ProfitLossStats {
   totalOmzet: number;
-  totalPengeluaran: number;
-  labaBersih: number;
+  totalHpp: number;
+  labaKotor: number; // Omzet - HPP
+  marginKotorPct: number; // Laba Kotor / Omzet (%)
+  biayaOperasional: number; // pengeluaran aktif selain kategori Bahan Baku
+  pembelianBahanBaku: number; // info arus kas, tidak dikurangkan dari laba
+  totalPengeluaran: number; // seluruh pengeluaran aktif (Bahan Baku + operasional)
+  labaBersih: number; // Laba Kotor - Biaya Operasional
+  hppCoverage: {
+    totalQty: number; // total porsi terjual
+    estimatedTxCount: number; // transaksi yang HPP-nya diestimasi dari HPP menu saat ini
+    missingQty: number; // porsi terjual tanpa HPP (menu belum punya resep)
+  };
   branchComparison: Array<{
     branchId: string;
     branchNama: string;
     branchKode: string;
     omzet: number;
+    hpp: number;
+    labaKotor: number;
+    biayaOperasional: number;
+    pembelianBahanBaku: number;
     pengeluaran: number;
-    laba: number;
+    laba: number; // Laba Bersih
   }>;
   categoryBreakdown: Array<{
     kategori: string;
@@ -418,8 +458,27 @@ export interface ProfitLossStats {
     isoDate: string;
     label: string;
     omzet: number;
-    pengeluaran: number;
+    hpp: number;
+    biayaOperasional: number;
+    pengeluaran: number; // seluruh pengeluaran aktif
+    laba: number; // Laba Bersih harian
   }>;
+  menuProfit: Array<{
+    menuId: string;
+    nama: string;
+    qty: number;
+    omzet: number;
+    hpp: number;
+    labaKotor: number;
+    marginPct: number;
+    hppEstimated: boolean;
+    hppMissing: boolean;
+  }>;
+}
+
+function percentOf(part: number, whole: number): number {
+  if (!whole) return 0;
+  return Math.round((part / whole) * 1000) / 10;
 }
 
 export function computeProfitLossStats(
@@ -428,10 +487,12 @@ export function computeProfitLossStats(
   branches: Branch[],
   startIso: string,
   endIso: string,
-  branchFilter = 'ALL'
+  branchFilter = 'ALL',
+  menus: MenuItem[] = []
 ): ProfitLossStats {
   const matchesBranch = (branchId: string) =>
     branchFilter === 'ALL' || branchId === branchFilter;
+  const menuMap = new Map(menus.map((m) => [m.id, m]));
 
   const filteredTx = transactions.filter(
     (tx) =>
@@ -448,34 +509,90 @@ export function computeProfitLossStats(
   );
 
   let totalOmzet = 0;
+  let totalHpp = 0;
   let totalPengeluaran = 0;
+  let biayaOperasional = 0;
+  let pembelianBahanBaku = 0;
+  let totalQty = 0;
+  let estimatedTxCount = 0;
+  let missingQty = 0;
 
   const branchOmzet = new Map<string, number>();
+  const branchHpp = new Map<string, number>();
   const branchExp = new Map<string, number>();
+  const branchOpExp = new Map<string, number>();
+  const branchRaw = new Map<string, number>();
   const categoryTotals = new Map<string, number>();
   const dailyOmzet = new Map<string, number>();
+  const dailyHpp = new Map<string, number>();
   const dailyExp = new Map<string, number>();
+  const dailyOpExp = new Map<string, number>();
+  const menuStats = new Map<string, ProfitLossStats['menuProfit'][number]>();
+
+  const add = (map: Map<string, number>, key: string, value: number) =>
+    map.set(key, (map.get(key) ?? 0) + value);
 
   for (const tx of filteredTx) {
+    const txHpp = computeTransactionHpp(tx, menuMap);
     totalOmzet += tx.total;
-    branchOmzet.set(tx.branchId, (branchOmzet.get(tx.branchId) ?? 0) + tx.total);
+    totalHpp += txHpp.totalHpp;
+    missingQty += txHpp.missingQty;
+    if (txHpp.estimated) estimatedTxCount += 1;
+    add(branchOmzet, tx.branchId, tx.total);
+    add(branchHpp, tx.branchId, txHpp.totalHpp);
     const dt = toDate(tx.createdAt);
     if (dt) {
       const iso = getWIBISODate(dt);
-      dailyOmzet.set(iso, (dailyOmzet.get(iso) ?? 0) + tx.total);
+      add(dailyOmzet, iso, tx.total);
+      add(dailyHpp, iso, txHpp.totalHpp);
+    }
+
+    for (const line of txHpp.items) {
+      const { item } = line;
+      totalQty += item.qty;
+      const key = item.menuId || item.nama;
+      const curr = menuStats.get(key) ?? {
+        menuId: item.menuId,
+        nama: item.nama,
+        qty: 0,
+        omzet: 0,
+        hpp: 0,
+        labaKotor: 0,
+        marginPct: 0,
+        hppEstimated: false,
+        hppMissing: false,
+      };
+      curr.qty += item.qty;
+      curr.omzet += item.subtotal;
+      curr.hpp += line.hppTotal;
+      if (line.hppSatuan <= 0) curr.hppMissing = true;
+      if (line.estimated) curr.hppEstimated = true;
+      menuStats.set(key, curr);
     }
   }
 
   for (const exp of filteredExp) {
     totalPengeluaran += exp.nominal;
-    branchExp.set(exp.branchId, (branchExp.get(exp.branchId) ?? 0) + exp.nominal);
-    categoryTotals.set(exp.kategori, (categoryTotals.get(exp.kategori) ?? 0) + exp.nominal);
+    add(branchExp, exp.branchId, exp.nominal);
+    add(categoryTotals, exp.kategori, exp.nominal);
+    const isRaw = isRawMaterialExpense(exp);
+    if (isRaw) {
+      pembelianBahanBaku += exp.nominal;
+      add(branchRaw, exp.branchId, exp.nominal);
+    } else {
+      biayaOperasional += exp.nominal;
+      add(branchOpExp, exp.branchId, exp.nominal);
+    }
     const dt = toDate(exp.tanggal);
     if (dt) {
       const iso = getWIBISODate(dt);
-      dailyExp.set(iso, (dailyExp.get(iso) ?? 0) + exp.nominal);
+      add(dailyExp, iso, exp.nominal);
+      if (!isRaw) add(dailyOpExp, iso, exp.nominal);
     }
   }
+
+  totalHpp = Math.round(totalHpp);
+  const labaKotor = totalOmzet - totalHpp;
 
   const targetBranches =
     branchFilter === 'ALL' ? branches : branches.filter((b) => b.id === branchFilter);
@@ -483,14 +600,20 @@ export function computeProfitLossStats(
   const branchComparison = targetBranches
     .map((b) => {
       const omzet = branchOmzet.get(b.id) ?? 0;
-      const pengeluaran = branchExp.get(b.id) ?? 0;
+      const hpp = Math.round(branchHpp.get(b.id) ?? 0);
+      const opExp = branchOpExp.get(b.id) ?? 0;
+      const labaKotorCabang = omzet - hpp;
       return {
         branchId: b.id,
         branchNama: b.nama,
         branchKode: b.kode,
         omzet,
-        pengeluaran,
-        laba: omzet - pengeluaran,
+        hpp,
+        labaKotor: labaKotorCabang,
+        biayaOperasional: opExp,
+        pembelianBahanBaku: branchRaw.get(b.id) ?? 0,
+        pengeluaran: branchExp.get(b.id) ?? 0,
+        laba: labaKotorCabang - opExp,
       };
     })
     .sort((a, b) => b.laba - a.laba || b.omzet - a.omzet);
@@ -500,20 +623,48 @@ export function computeProfitLossStats(
     .sort((a, b) => b.total - a.total);
 
   const days = getWIBDaysInRange(startIso, endIso);
-  const dailySeries = days.map((d) => ({
-    isoDate: d.isoDate,
-    label: d.label,
-    omzet: dailyOmzet.get(d.isoDate) ?? 0,
-    pengeluaran: dailyExp.get(d.isoDate) ?? 0,
-  }));
+  const dailySeries = days.map((d) => {
+    const omzet = dailyOmzet.get(d.isoDate) ?? 0;
+    const hpp = Math.round(dailyHpp.get(d.isoDate) ?? 0);
+    const opExp = dailyOpExp.get(d.isoDate) ?? 0;
+    return {
+      isoDate: d.isoDate,
+      label: d.label,
+      omzet,
+      hpp,
+      biayaOperasional: opExp,
+      pengeluaran: dailyExp.get(d.isoDate) ?? 0,
+      laba: omzet - hpp - opExp,
+    };
+  });
+
+  const menuProfit = Array.from(menuStats.values())
+    .map((m) => {
+      const hpp = Math.round(m.hpp);
+      const labaKotorMenu = m.omzet - hpp;
+      return {
+        ...m,
+        hpp,
+        labaKotor: labaKotorMenu,
+        marginPct: percentOf(labaKotorMenu, m.omzet),
+      };
+    })
+    .sort((a, b) => b.labaKotor - a.labaKotor || b.qty - a.qty || a.nama.localeCompare(b.nama));
 
   return {
     totalOmzet,
+    totalHpp,
+    labaKotor,
+    marginKotorPct: percentOf(labaKotor, totalOmzet),
+    biayaOperasional,
+    pembelianBahanBaku,
     totalPengeluaran,
-    labaBersih: totalOmzet - totalPengeluaran,
+    labaBersih: labaKotor - biayaOperasional,
+    hppCoverage: { totalQty, estimatedTxCount, missingQty },
     branchComparison,
     categoryBreakdown,
     dailySeries,
+    menuProfit,
   };
 }
 
@@ -565,12 +716,25 @@ export function exportProfitLossToCsv(
     'Kode',
     'Periode (WIB)',
     'Total Omzet (Rp)',
-    'Total Pengeluaran (Rp)',
+    'HPP (Rp)',
+    'Laba Kotor (Rp)',
+    'Biaya Operasional (Rp)',
     'Laba Bersih (Rp)',
+    'Pembelian Bahan Baku (Rp)',
   ];
 
   const rows = stats.branchComparison.map((b) =>
-    [b.branchNama, b.branchKode, periode, b.omzet, b.pengeluaran, b.laba]
+    [
+      b.branchNama,
+      b.branchKode,
+      periode,
+      b.omzet,
+      b.hpp,
+      b.labaKotor,
+      b.biayaOperasional,
+      b.laba,
+      b.pembelianBahanBaku,
+    ]
       .map(escapeCsvCell)
       .join(',')
   );
@@ -581,8 +745,11 @@ export function exportProfitLossToCsv(
       '-',
       periode,
       stats.totalOmzet,
-      stats.totalPengeluaran,
+      stats.totalHpp,
+      stats.labaKotor,
+      stats.biayaOperasional,
       stats.labaBersih,
+      stats.pembelianBahanBaku,
     ]
       .map(escapeCsvCell)
       .join(',')

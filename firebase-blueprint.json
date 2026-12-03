@@ -75,9 +75,34 @@
         "levelPedasTersedia": { "type": "array" },
         "tersedia": { "type": "boolean" },
         "foto": { "type": "string", "maxLength": 80000 },
+        "resep": {
+          "type": "array",
+          "maxItems": 50,
+          "description": "Bill of materials per porsi: { ingredientId, nama, takaran, satuanPakai }"
+        },
+        "hpp": { "type": "number", "description": "Harga Pokok Penjualan per porsi (Rp), dihitung dari resep" },
+        "hppUpdatedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "nama", "kategori", "harga", "levelPedasTersedia", "tersedia"]
+    },
+    "Ingredient": {
+      "title": "Ingredient",
+      "description": "Master bahan baku dengan harga pusat untuk perhitungan HPP.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nama": { "type": "string", "maxLength": 120 },
+        "satuanBeli": { "type": "string", "maxLength": 40 },
+        "hargaBeli": { "type": "number" },
+        "isiPerSatuanBeli": { "type": "number" },
+        "satuanPakai": { "type": "string", "maxLength": 40 },
+        "hargaPerSatuanPakai": { "type": "number" },
+        "aktif": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nama", "satuanBeli", "hargaBeli", "isiPerSatuanBeli", "satuanPakai", "hargaPerSatuanPakai", "aktif"]
     },
     "Counter": {
       "title": "Counter",
@@ -103,7 +128,8 @@
         "kasirId": { "type": "string", "maxLength": 128 },
         "kasirNama": { "type": "string", "maxLength": 120 },
         "shift": { "type": "string", "enum": ["shift1", "shift2"] },
-        "items": { "type": "array" },
+        "items": { "type": "array", "description": "Item dapat menyimpan snapshot hpp per unit" },
+        "totalHpp": { "type": "number", "description": "Snapshot total HPP saat transaksi dibuat" },
         "total": { "type": "number" },
         "metodeBayar": { "type": "string", "enum": ["Cash", "QRIS", "Debit"] },
         "uangDiterima": { "type": "number" },
@@ -282,6 +308,10 @@
     "/menus/{menuId}": {
       "schema": { "$ref": "#/entities/MenuItem" },
       "description": "Master menu catalog"
+    },
+    "/ingredients/{ingredientId}": {
+      "schema": { "$ref": "#/entities/Ingredient" },
+      "description": "Master bahan baku & harga pusat untuk HPP (admin only)"
     },
     "/counters/{counterId}": {
       "schema": { "$ref": "#/entities/Counter" },

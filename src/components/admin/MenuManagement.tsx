@@ -5,6 +5,7 @@ import { deleteMenu, saveMenu, toggleMenuAvailability } from '../../services/fir
 import type { AppUser, MenuItem } from '../../types/index';
 import { formatAngka, formatRupiah, parseRupiahInput } from '../../utils/format';
 import { buildFilterSummaryText } from '../../utils/filterUi';
+import { calcMargin, FOOD_COST_WARNING_PCT } from '../../utils/hpp';
 import { ConfirmModal } from '../ConfirmModal';
 import { ExpandableFilterPanel } from '../ExpandableFilterPanel';
 import { ImageUploader } from '../ImageUploader';
@@ -221,6 +222,7 @@ export function MenuManagement({ menus, actor }: MenuManagementProps) {
                   <th className="px-4 py-3 font-bold">Nama Menu</th>
                   <th className="px-4 py-3 font-bold">Kategori</th>
                   <th className="px-4 py-3 font-bold text-right">Harga</th>
+                  <th className="px-4 py-3 font-bold text-right">HPP / Margin</th>
                   <th className="px-4 py-3 font-bold">Level Pedas</th>
                   <th className="px-4 py-3 font-bold">Status</th>
                   <th className="px-4 py-3 font-bold text-right">Aksi</th>
@@ -249,6 +251,29 @@ export function MenuManagement({ menus, actor }: MenuManagementProps) {
                     <td className="px-4 py-3 text-neutral-700 font-semibold">{menu.kategori}</td>
                     <td className="px-4 py-3 font-mono-num text-right font-extrabold text-[#222222]">
                       {formatRupiah(menu.harga)}
+                    </td>
+                    <td className="px-4 py-3 font-mono-num text-right whitespace-nowrap">
+                      {typeof menu.hpp === 'number' && (menu.resep?.length ?? 0) > 0 ? (
+                        (() => {
+                          const m = calcMargin(menu.harga, menu.hpp);
+                          return (
+                            <>
+                              <div className="font-bold text-[#222222]">{formatRupiah(menu.hpp)}</div>
+                              <div
+                                className={`text-xs font-bold ${
+                                  m.foodCostPct > FOOD_COST_WARNING_PCT || m.marginRp < 0
+                                    ? 'text-[#DD3010]'
+                                    : 'text-[#16A34A]'
+                                }`}
+                              >
+                                Margin {m.marginPct}%
+                              </div>
+                            </>
+                          );
+                        })()
+                      ) : (
+                        <span className="text-xs font-bold text-neutral-500">Belum ada resep</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-neutral-700">
                       {menu.levelPedasTersedia?.length

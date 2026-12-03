@@ -14,6 +14,7 @@ import {
   subscribeBrandSettings,
   subscribeCleanlinessAttendances,
   subscribeExpenses,
+  subscribeIngredients,
   subscribeMenus,
   subscribeStocks,
   subscribeTransactions,
@@ -28,6 +29,7 @@ import type {
   BrandSettings,
   CleanlinessAttendanceRecord,
   Expense,
+  Ingredient,
   MenuItem,
   ShiftId,
   StockItem,
@@ -50,6 +52,7 @@ import { ExpenseManagement } from './components/admin/ExpenseManagement';
 import { HelpPage } from './components/admin/HelpPage';
 import { MenuManagement } from './components/admin/MenuManagement';
 import { ProfitLossReport } from './components/admin/ProfitLossReport';
+import { HppManagement } from './components/admin/HppManagement';
 import { SalesReport } from './components/admin/SalesReport';
 import { StockMonitoring } from './components/admin/StockMonitoring';
 import { KasirAttendance } from './components/kasir/KasirAttendance';
@@ -103,6 +106,7 @@ function HeroChickenApp() {
   const [brand, setBrand] = useState<BrandSettings>(() => getCachedBrandSettings());
   const [branches, setBranches] = useState<Branch[]>([]);
   const [menus, setMenus] = useState<MenuItem[]>([]);
+  const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [users, setUsers] = useState<AppUser[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -195,6 +199,7 @@ function HeroChickenApp() {
     if (!currentUser) {
       setBranches([]);
       setMenus([]);
+      setIngredients([]);
       setUsers([]);
       setTransactions([]);
       setExpenses([]);
@@ -224,6 +229,7 @@ function HeroChickenApp() {
     if (currentUser.role === 'admin') {
       unsubs.push(subscribeUsers(setUsers, handleErr));
       unsubs.push(subscribeAuditLogs(setAuditLogs, handleErr));
+      unsubs.push(subscribeIngredients(setIngredients, handleErr));
       if (!operationalResetRanRef.current) {
         operationalResetRanRef.current = true;
         resetOperationalData(currentUser, { onlyIfNotYetReset: true })
@@ -328,10 +334,14 @@ function HeroChickenApp() {
             transactions={transactions}
             expenses={expenses}
             stocks={stocks}
+            menus={menus}
             onNavigate={setAdminTab}
           />
         )}
         {adminTab === 'menus' && <MenuManagement menus={menus} actor={currentUser} />}
+        {adminTab === 'hpp' && (
+          <HppManagement menus={menus} ingredients={ingredients} actor={currentUser} />
+        )}
         {adminTab === 'branches' && <BranchManagement branches={branches} actor={currentUser} />}
         {adminTab === 'employees' && (
           <EmployeeManagement
@@ -376,6 +386,7 @@ function HeroChickenApp() {
             transactions={transactions}
             expenses={expenses}
             branches={branches}
+            menus={menus}
           />
         )}
         {adminTab === 'stocks' && <StockMonitoring stocks={stocks} branches={branches} />}

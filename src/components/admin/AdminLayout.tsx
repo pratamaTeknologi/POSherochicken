@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   Activity,
   BarChart3,
+  Calculator,
   Building2,
   CalendarCheck,
   ChevronDown,
@@ -29,6 +30,7 @@ import { PWAInstallButton } from '../PWAInstallButton';
 export type AdminTab =
   | 'dashboard'
   | 'menus'
+  | 'hpp'
   | 'branches'
   | 'employees'
   | 'attendance'
@@ -54,6 +56,7 @@ interface AdminLayoutProps {
 const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: typeof BarChart3 }> = [
   { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
   { id: 'menus', label: 'Kelola Menu', icon: UtensilsCrossed },
+  { id: 'hpp', label: 'HPP & Resep', icon: Calculator },
   { id: 'branches', label: 'Kelola Cabang', icon: Building2 },
   { id: 'employees', label: 'Kelola Karyawan', icon: Users },
   { id: 'expenses', label: 'Pengeluaran', icon: Wallet },

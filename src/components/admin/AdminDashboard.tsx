@@ -14,6 +14,7 @@ import type {
   AppUser,
   Branch,
   Expense,
+  MenuItem,
   StockItem,
   Transaction,
 } from '../../types/index';
@@ -39,10 +40,13 @@ interface AdminDashboardProps {
   transactions: Transaction[];
   expenses: Expense[];
   stocks: StockItem[];
+  menus?: MenuItem[];
   onNavigate: (tab: AdminTab) => void;
 }
 
-const CHART_COLORS = ['#16A34A', '#4ADE80', '#15803D', '#86EFAC'];
+const EMPTY_MENUS: MenuItem[] = [];
+
+const CHART_COLORS =['#16A34A', '#4ADE80', '#15803D', '#86EFAC'];
 
 const PRESET_OPTIONS: Array<{ id: DashboardFilterPreset; label: string }> = [
   { id: 'day', label: 'Per Hari' },
@@ -58,6 +62,7 @@ export function AdminDashboard({
   transactions,
   expenses,
   stocks,
+  menus = EMPTY_MENUS,
   onNavigate,
 }: AdminDashboardProps) {
   const initialWeek = getWIBDashboardPresetRange('week');
@@ -83,9 +88,10 @@ export function AdminDashboard({
         new Date(),
         expenses,
         startDate,
-        endDate
+        endDate,
+        menus
       ),
-    [transactions, branches, stocks, expenses, startDate, endDate]
+    [transactions, branches, stocks, expenses, startDate, endDate, menus]
   );
 
   const periodLabel = useMemo(() => {
@@ -202,14 +208,18 @@ export function AdminDashboard({
         </div>
 
         <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-5 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
-          <div className="text-sm font-bold text-neutral-600">Pengeluaran ({periodLabel})</div>
+          <div className="text-sm font-bold text-neutral-600">HPP + Biaya Operasional ({periodLabel})</div>
           <div className="mt-2 text-2xl font-extrabold font-mono-num text-[#DD3010]">
-            {formatRupiah(stats.periodExpense)}
+            {formatRupiah(stats.periodHpp + stats.periodOperationalExpense)}
+          </div>
+          <div className="mt-1 text-xs font-semibold text-neutral-600">
+            HPP {formatRupiah(stats.periodHpp)} · Operasional{' '}
+            {formatRupiah(stats.periodOperationalExpense)}
           </div>
         </div>
 
         <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-5 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
-          <div className="text-sm font-bold text-neutral-600">Laba ({periodLabel})</div>
+          <div className="text-sm font-bold text-neutral-600">Laba Bersih ({periodLabel})</div>
           <div
             className={`mt-2 text-2xl font-extrabold font-mono-num ${
               stats.periodProfit >= 0 ? 'text-[#16A34A]' : 'text-[#DD3010]'
@@ -454,7 +464,7 @@ export function AdminDashboard({
                     <th className="py-2 pr-3 font-bold">Cabang</th>
                     <th className="py-2 px-3 font-bold text-right">Trx</th>
                     <th className="py-2 px-3 font-bold text-right">Omzet</th>
-                    <th className="py-2 pl-3 font-bold text-right">Laba</th>
+                    <th className="py-2 pl-3 font-bold text-right">Laba Bersih</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y-[0.4px] divide-neutral-200">

@@ -59,7 +59,32 @@ export interface MenuItem {
   levelPedasTersedia: string[]; // e.g. ["Level 0", "Level 1", "Level 2", "Level 3", "Level 4", "Level 5"] or []
   tersedia: boolean;
   foto?: string;
+  resep?: RecipeItem[]; // Bill of materials per 1 porsi
+  hpp?: number; // Harga Pokok Penjualan per porsi (Rp), dihitung dari resep
+  hppUpdatedAt?: unknown;
   createdAt?: unknown;
+}
+
+/** Master bahan baku (harga pusat, berlaku untuk semua cabang). */
+export interface Ingredient {
+  id: string;
+  nama: string;
+  satuanBeli: string; // e.g. "kg", "jerigen", "pack"
+  hargaBeli: number; // Rp per satuanBeli
+  isiPerSatuanBeli: number; // jumlah satuanPakai dalam 1 satuanBeli, e.g. 1000 (gram per kg)
+  satuanPakai: string; // e.g. "gram", "ml", "pcs"
+  hargaPerSatuanPakai: number; // turunan: hargaBeli / isiPerSatuanBeli
+  aktif: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+/** Satu baris resep: bahan × takaran (dalam satuanPakai bahan). */
+export interface RecipeItem {
+  ingredientId: string;
+  nama: string;
+  takaran: number;
+  satuanPakai: string;
 }
 
 export interface TransactionItem {
@@ -70,6 +95,7 @@ export interface TransactionItem {
   levelPedas: string;
   catatan: string;
   subtotal: number;
+  hpp?: number; // snapshot HPP per unit saat transaksi dibuat
 }
 
 export interface CartItem extends TransactionItem {
@@ -86,6 +112,7 @@ export interface Transaction {
   shift?: ShiftId;
   items: TransactionItem[];
   total: number;
+  totalHpp?: number; // snapshot total HPP transaksi
   metodeBayar: PaymentMethod;
   uangDiterima: number;
   kembalian: number;

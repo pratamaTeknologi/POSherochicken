@@ -123,7 +123,7 @@ export function HelpPage({
           <h2 className="text-lg font-extrabold text-[#222222]">Ringkasan Alur Penggunaan</h2>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           <div className="rounded-lg border-[0.4px] border-[#222222]/40 bg-[#FFFDF5] p-4 space-y-1.5">
             <div className="text-sm font-extrabold text-[#222222]">1. Operasional Kasir</div>
             <p className="text-xs text-neutral-700 leading-relaxed">
@@ -140,6 +140,12 @@ export function HelpPage({
             <div className="text-sm font-extrabold text-[#222222]">3. Laporan & Audit</div>
             <p className="text-xs text-neutral-700 leading-relaxed">
               Pantau omzet, pengeluaran, dan laba bersih per cabang di menu Laporan Penjualan dan Laporan Laba Rugi, serta ekspor ke CSV kapan saja.
+            </p>
+          </div>
+          <div className="rounded-lg border-[0.4px] border-[#222222]/40 bg-[#FFFDF5] p-4 space-y-1.5">
+            <div className="text-sm font-extrabold text-[#222222]">4. HPP & Resep</div>
+            <p className="text-xs text-neutral-700 leading-relaxed">
+              Di menu HPP &amp; Resep, catat harga beli bahan baku lalu atur resep tiap menu. HPP tersimpan di setiap transaksi. Laba Kotor = Omzet - HPP, dan Laba Bersih = Laba Kotor - biaya operasional (pengeluaran selain Bahan Baku).
             </p>
           </div>
         </div>

@@ -150,7 +150,10 @@ test('Dashboard stats exclude cancelled transactions/expenses and aggregate per 
   const stats = computeDashboardStats(transactions, branches, stocks, refDate, expenses);
   assert.equal(stats.periodRevenue, 30000);
   assert.equal(stats.periodExpense, 12000);
-  assert.equal(stats.periodProfit, 18000);
+  // Pembelian Bahan Baku tidak dikurangkan lagi (biaya bahan masuk lewat HPP); belum ada HPP di data ini
+  assert.equal(stats.periodHpp, 0);
+  assert.equal(stats.periodOperationalExpense, 0);
+  assert.equal(stats.periodProfit, 30000);
   assert.equal(stats.periodCount, 1);
   assert.equal(stats.activeBranchCount, 1);
   assert.equal(stats.lowStockCount, 2);
@@ -343,10 +346,17 @@ test('Profit/loss stats compute branch comparison, categories, daily series, and
   const allStats = computeProfitLossStats(transactions, expenses, branches, '2026-11-24', '2026-11-25', 'ALL');
   assert.equal(allStats.totalOmzet, 90000);
   assert.equal(allStats.totalPengeluaran, 70000);
-  assert.equal(allStats.labaBersih, 20000);
+  assert.equal(allStats.pembelianBahanBaku, 25000);
+  assert.equal(allStats.biayaOperasional, 45000);
+  assert.equal(allStats.totalHpp, 0);
+  assert.equal(allStats.labaKotor, 90000);
+  // Laba Bersih = Laba Kotor - Biaya Operasional (Bahan Baku tidak dikurangkan dua kali)
+  assert.equal(allStats.labaBersih, 45000);
+  assert.equal(allStats.hppCoverage.missingQty, 6);
   assert.equal(allStats.branchComparison.length, 2);
   assert.equal(allStats.branchComparison[0].branchId, 'b1');
-  assert.equal(allStats.branchComparison[0].laba, 35000);
+  assert.equal(allStats.branchComparison[0].laba, 60000);
+  assert.equal(allStats.branchComparison[0].pembelianBahanBaku, 25000);
   assert.equal(allStats.branchComparison[1].branchId, 'b2');
   assert.equal(allStats.branchComparison[1].laba, -15000);
   assert.equal(allStats.categoryBreakdown.length, 2);

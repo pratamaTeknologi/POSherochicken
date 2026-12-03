@@ -61,9 +61,11 @@ import type {
   ExpenseCategory,
   ExpensePaymentMethod,
   ImageRecord,
+  Ingredient,
   InitSettings,
   MenuItem,
   PaymentMethod,
+  RecipeItem,
   ShiftId,
   StockItem,
   StockStatus,
@@ -93,6 +95,14 @@ import {
   shouldDeleteUserOnOperationalReset,
   type OperationalResetCounts,
 } from '../utils/dataReset';
+import {
+  calcIngredientUnitCost,
+  calcMenuHpp,
+  findMenusUsingIngredient,
+  MAX_RECIPE_ITEMS,
+  sanitizeRecipe,
+  sumItemsHpp,
+} from '../utils/hpp';
 import {
   formatTransactionNumber,
   getWIBDateKey,
@@ -747,6 +757,24 @@ export function subscribeMenus(
   );
 }
 
+/** Master bahan baku untuk HPP (admin only, sesuai firestore.rules). */
+export function subscribeIngredients(
+  onData: (ingredients: Ingredient[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'ingredients'), orderBy('nama', 'asc'));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => ({ ...(d.data() as Ingredient), id: d.id }));
+      onData(list);
+    },
+    (err) => {
+      if (onError) onError(new Error(getFirebaseErrorMessage(err)));
+    }
+  );
+}
+
 export function subscribeUsers(
   onData: (users: AppUser[]) => void,
   onError?: (err: Error) => void
@@ -1131,6 +1159,231 @@ export async function deleteMenu(menu: MenuItem, actor: AppUser): Promise<void> 
   }
 }
 
+// ==================== HPP: BAHAN BAKU & RESEP ====================
+
+export interface IngredientInput {
+  id?: string;
+  nama: string;
+  satuanBeli: string;
+  hargaBeli: number;
+  isiPerSatuanBeli: number;
+  satuanPakai: string;
+  aktif: boolean;
+}
+
+/**
+ * Simpan master bahan baku. Jika harga/nama/satuan berubah, resep dan HPP
+ * semua menu yang memakai bahan ini ikut diperbarui.
+ */
+export async function saveIngredient(
+  input: IngredientInput,
+  context: { menus: MenuItem[]; ingredients: Ingredient[] },
+  actor: AppUser
+): Promise<{ updatedMenuCount: number }> {
+  const nama = input.nama.trim();
+  const satuanBeli = input.satuanBeli.trim();
+  const satuanPakai = input.satuanPakai.trim();
+  const hargaBeli = Math.round(input.hargaBeli);
+  const isi = input.isiPerSatuanBeli;
+
+  if (!nama) throw new Error('Nama bahan wajib diisi.');
+  if (nama.length > 120) throw new Error('Nama bahan maksimal 120 karakter.');
+  if (!satuanBeli) throw new Error('Satuan beli wajib diisi.');
+  if (!satuanPakai) throw new Error('Satuan pakai wajib diisi.');
+  if (!Number.isFinite(hargaBeli) || hargaBeli <= 0) {
+    throw new Error('Harga beli harus lebih dari Rp 0.');
+  }
+  if (!Number.isFinite(isi) || isi <= 0) {
+    throw new Error('Isi per satuan beli harus lebih dari 0.');
+  }
+
+  const duplicate = context.ingredients.find(
+    (i) => i.id !== input.id && i.nama.trim().toLowerCase() === nama.toLowerCase()
+  );
+  if (duplicate) throw new Error(`Bahan "${nama}" sudah terdaftar.`);
+
+  const isEdit = Boolean(input.id);
+  const docRef = isEdit ? doc(db, 'ingredients', input.id!) : doc(collection(db, 'ingredients'));
+  const previous = isEdit ? context.ingredients.find((i) => i.id === input.id) : undefined;
+  const hargaPerSatuanPakai = calcIngredientUnitCost(hargaBeli, isi);
+
+  const saved: Ingredient = {
+    id: docRef.id,
+    nama,
+    satuanBeli,
+    hargaBeli,
+    isiPerSatuanBeli: isi,
+    satuanPakai,
+    hargaPerSatuanPakai,
+    aktif: input.aktif,
+  };
+
+  // Recalculate every menu recipe that uses this ingredient
+  const ingredientMap = new Map(context.ingredients.map((i) => [i.id, i]));
+  ingredientMap.set(saved.id, saved);
+  const menuUpdates = isEdit
+    ? findMenusUsingIngredient(context.menus, saved.id)
+        .map((menu) => {
+          const resep = (menu.resep ?? []).map((r) =>
+            r.ingredientId === saved.id ? { ...r, nama, satuanPakai } : r
+          );
+          const hpp = calcMenuHpp(resep, ingredientMap).hpp;
+          const recipeChanged = resep.some(
+            (r, idx) =>
+              r.nama !== menu.resep?.[idx]?.nama || r.satuanPakai !== menu.resep?.[idx]?.satuanPakai
+          );
+          return { menu, resep, hpp, changed: recipeChanged || menu.hpp !== hpp };
+        })
+        .filter((u) => u.changed)
+    : [];
+
+  try {
+    const ingredientPayload: Record<string, unknown> = {
+      ...saved,
+      updatedAt: serverTimestamp(),
+    };
+    if (!isEdit) ingredientPayload.createdAt = serverTimestamp();
+
+    // Firestore batch limit is 500 writes: the ingredient goes into the first batch
+    // together with up to 400 menu updates; any remaining menus go into further batches.
+    const menuChunks = chunkArray(menuUpdates, 400);
+    const chunkCount = Math.max(menuChunks.length, 1);
+    for (let idx = 0; idx < chunkCount; idx++) {
+      const batch = writeBatch(db);
+      if (idx === 0) {
+        if (isEdit) batch.update(docRef, ingredientPayload);
+        else batch.set(docRef, ingredientPayload);
+      }
+      for (const u of menuChunks[idx] ?? []) {
+        batch.update(doc(db, 'menus', u.menu.id), {
+          resep: u.resep,
+          hpp: u.hpp,
+          hppUpdatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+
+    const priceChanged = previous !== undefined && previous.hargaBeli !== hargaBeli;
+    const unitChanged = previous !== undefined && previous.isiPerSatuanBeli !== isi;
+    await writeAuditLog({
+      aksi: !isEdit ? 'Tambah Master Bahan' : priceChanged || unitChanged ? 'Ubah Harga Bahan' : 'Ubah Master Bahan',
+      oleh: actor.nama,
+      olehId: actor.uid,
+      branchId: 'PUSAT',
+      detail: (priceChanged
+        ? `Harga ${nama} berubah dari Rp ${previous!.hargaBeli}/${previous!.satuanBeli} menjadi Rp ${hargaBeli}/${satuanBeli}`
+        : `${isEdit ? 'Memperbarui' : 'Menambah'} bahan ${nama}: Rp ${hargaBeli}/${satuanBeli} (isi ${isi} ${satuanPakai})`) +
+        (menuUpdates.length > 0 ? `. HPP ${menuUpdates.length} menu dihitung ulang.` : ''),
+    });
+
+    return { updatedMenuCount: menuUpdates.length };
+  } catch (err) {
+    handleFirestoreError(err, isEdit ? OperationType.UPDATE : OperationType.CREATE, `ingredients/${docRef.id}`);
+  }
+}
+
+export async function toggleIngredientActive(ingredient: Ingredient, actor: AppUser): Promise<void> {
+  const next = !ingredient.aktif;
+  try {
+    await updateDoc(doc(db, 'ingredients', ingredient.id), {
+      aktif: next,
+      updatedAt: serverTimestamp(),
+    });
+    await writeAuditLog({
+      aksi: 'Ubah Status Bahan',
+      oleh: actor.nama,
+      olehId: actor.uid,
+      branchId: 'PUSAT',
+      detail: `Bahan ${ingredient.nama} diubah menjadi ${next ? 'Aktif' : 'Nonaktif'}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `ingredients/${ingredient.id}`);
+  }
+}
+
+export async function deleteIngredient(
+  ingredient: Ingredient,
+  menus: MenuItem[],
+  actor: AppUser
+): Promise<void> {
+  const usedBy = findMenusUsingIngredient(menus, ingredient.id);
+  if (usedBy.length > 0) {
+    const names = usedBy.slice(0, 3).map((m) => m.nama).join(', ');
+    throw new Error(
+      `Bahan ${ingredient.nama} masih dipakai di resep ${usedBy.length} menu (${names}${usedBy.length > 3 ? ', ...' : ''}). Hapus dari resep terlebih dahulu atau nonaktifkan bahan.`
+    );
+  }
+  try {
+    await deleteDoc(doc(db, 'ingredients', ingredient.id));
+    await writeAuditLog({
+      aksi: 'Hapus Master Bahan',
+      oleh: actor.nama,
+      olehId: actor.uid,
+      branchId: 'PUSAT',
+      detail: `Menghapus bahan ${ingredient.nama}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `ingredients/${ingredient.id}`);
+  }
+}
+
+/** Simpan resep menu dan HPP hasil perhitungannya. Resep kosong menghapus HPP menu. */
+export async function saveMenuRecipe(
+  menu: MenuItem,
+  resepInput: RecipeItem[],
+  ingredients: Ingredient[],
+  actor: AppUser
+): Promise<{ hpp: number }> {
+  const resep = sanitizeRecipe(resepInput);
+  if (resep.length > MAX_RECIPE_ITEMS) {
+    throw new Error(`Resep maksimal ${MAX_RECIPE_ITEMS} bahan.`);
+  }
+  const ingredientMap = new Map(ingredients.map((i) => [i.id, i]));
+  const result = calcMenuHpp(resep, ingredientMap);
+  if (result.missingIngredients.length > 0) {
+    throw new Error(`Bahan tidak ditemukan: ${result.missingIngredients.join(', ')}.`);
+  }
+
+  try {
+    if (resep.length === 0) {
+      await updateDoc(doc(db, 'menus', menu.id), {
+        resep: deleteField(),
+        hpp: deleteField(),
+        hppUpdatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(doc(db, 'menus', menu.id), {
+        resep: result.lines.map((l) => ({
+          ingredientId: l.ingredientId,
+          nama: l.nama,
+          takaran: l.takaran,
+          satuanPakai: l.satuanPakai,
+        })),
+        hpp: result.hpp,
+        hppUpdatedAt: serverTimestamp(),
+      });
+    }
+
+    await writeAuditLog({
+      aksi: 'Ubah Resep Menu',
+      oleh: actor.nama,
+      olehId: actor.uid,
+      branchId: 'PUSAT',
+      detail:
+        resep.length === 0
+          ? `Mengosongkan resep ${menu.nama} (HPP dihapus)`
+          : `Mengatur resep ${menu.nama}: ${resep.length} bahan, HPP Rp ${result.hpp}${
+              typeof menu.hpp === 'number' && menu.hpp !== result.hpp ? ` (sebelumnya Rp ${menu.hpp})` : ''
+            }`,
+    });
+
+    return { hpp: resep.length === 0 ? 0 : result.hpp };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `menus/${menu.id}`);
+  }
+}
+
 export async function createEmployee(
   input: {
     nama: string;
@@ -1390,6 +1643,7 @@ export async function createPosTransaction(params: {
   if (items.length === 0) throw new Error('Keranjang belanja masih kosong.');
 
   const total = items.reduce((sum, item) => sum + item.subtotal, 0);
+  const totalHpp = sumItemsHpp(items);
   const wibDateKey = getWIBDateKey(new Date());
   const counterId = `tx_${branch.id}_${wibDateKey}`;
   const counterRef = doc(db, 'counters', counterId);
@@ -1428,6 +1682,7 @@ export async function createPosTransaction(params: {
         kasirNama: kasir.nama,
         items,
         total,
+        totalHpp,
         metodeBayar,
         uangDiterima,
         kembalian,
@@ -1454,6 +1709,7 @@ export async function createPosTransaction(params: {
     ...(shift ? { shift } : {}),
     items,
     total,
+    totalHpp,
     metodeBayar,
     uangDiterima,
     kembalian,

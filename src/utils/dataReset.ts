@@ -29,6 +29,7 @@ export const RESET_CONFIRMATION_KEYWORD = 'HAPUS DATA';
 export const PRESERVED_DATA_ITEMS = [
   'Akun Admin',
   'Daftar Menu',
+  'Bahan Baku & Resep (HPP)',
   'Pengaturan Brand',
 ] as const;
 

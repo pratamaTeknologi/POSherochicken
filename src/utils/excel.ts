@@ -8,6 +8,7 @@ import type {
 } from '../types/index';
 import { formatDateTimeWIB, formatDateWIB, formatTimeWIB } from './format';
 import type { ProfitLossStats } from './pos';
+import { RAW_MATERIAL_EXPENSE_CATEGORY } from './hpp';
 import { computeShiftOmzetSummary, getShiftLabel, resolveTransactionShift } from './shift';
 import {
   computeEmployeeAttendanceSummary,
@@ -193,39 +194,89 @@ export function buildProfitLossExcelSheets(
       'Kode',
       'Periode (WIB)',
       'Total Omzet (Rp)',
-      'Total Pengeluaran (Rp)',
+      'HPP (Rp)',
+      'Laba Kotor (Rp)',
+      'Biaya Operasional (Rp)',
       'Laba Bersih (Rp)',
+      'Pembelian Bahan Baku (Rp)',
     ],
     ...stats.branchComparison.map((b) => [
       b.branchNama,
       b.branchKode,
       periode,
       b.omzet,
-      b.pengeluaran,
+      b.hpp,
+      b.labaKotor,
+      b.biayaOperasional,
       b.laba,
+      b.pembelianBahanBaku,
     ]),
     [
       'TOTAL KESELURUHAN',
       '-',
       periode,
       stats.totalOmzet,
-      stats.totalPengeluaran,
+      stats.totalHpp,
+      stats.labaKotor,
+      stats.biayaOperasional,
       stats.labaBersih,
+      stats.pembelianBahanBaku,
     ],
   ];
 
   const categoryRows: Array<Array<string | number>> = [
-    ['Kategori Pengeluaran', 'Periode (WIB)', 'Total (Rp)'],
-    ...stats.categoryBreakdown.map((c) => [c.kategori, periode, c.total]),
+    ['Kategori Pengeluaran', 'Periode (WIB)', 'Total (Rp)', 'Perlakuan'],
+    ...stats.categoryBreakdown.map((c) => [
+      c.kategori,
+      periode,
+      c.total,
+      c.kategori === RAW_MATERIAL_EXPENSE_CATEGORY
+        ? 'Info arus kas (sudah tercermin di HPP)'
+        : 'Biaya Operasional',
+    ]),
   ];
 
   const dailyRows: Array<Array<string | number>> = [
-    ['Tanggal (WIB)', 'Omzet (Rp)', 'Pengeluaran (Rp)', 'Laba Harian (Rp)'],
+    [
+      'Tanggal (WIB)',
+      'Omzet (Rp)',
+      'HPP (Rp)',
+      'Biaya Operasional (Rp)',
+      'Laba Bersih Harian (Rp)',
+      'Total Pengeluaran (Rp)',
+    ],
     ...stats.dailySeries.map((d) => [
       d.isoDate,
       d.omzet,
+      d.hpp,
+      d.biayaOperasional,
+      d.laba,
       d.pengeluaran,
-      d.omzet - d.pengeluaran,
+    ]),
+  ];
+
+  const menuRows: Array<Array<string | number>> = [
+    [
+      'Menu',
+      'Qty Terjual',
+      'Omzet (Rp)',
+      'HPP (Rp)',
+      'Laba Kotor (Rp)',
+      'Margin (%)',
+      'Keterangan HPP',
+    ],
+    ...stats.menuProfit.map((m) => [
+      m.nama,
+      m.qty,
+      m.omzet,
+      m.hpp,
+      m.labaKotor,
+      m.marginPct,
+      m.hppMissing
+        ? 'Sebagian belum ada resep'
+        : m.hppEstimated
+          ? 'Sebagian estimasi HPP saat ini'
+          : 'Sesuai snapshot transaksi',
     ]),
   ];
 
@@ -233,6 +284,7 @@ export function buildProfitLossExcelSheets(
     { name: 'Laba Rugi Cabang', rows: branchRows },
     { name: 'Pengeluaran Kategori', rows: categoryRows },
     { name: 'Rincian Harian', rows: dailyRows },
+    { name: 'Laba Kotor per Menu', rows: menuRows },
   ];
 }
 
