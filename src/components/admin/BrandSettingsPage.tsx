@@ -1,15 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { AlertTriangle, ShieldCheck, Trash2, X } from 'lucide-react';
 import { getFirebaseErrorMessage } from '../../firebase/config';
-import { resetOperationalData, saveBrandSettings } from '../../services/firestore';
+import { saveBrandSettings } from '../../services/firestore';
 import type { AppUser, BrandSettings } from '../../types/index';
-import {
-  DELETED_DATA_ITEMS,
-  formatOperationalResetSummary,
-  isOperationalResetConfirmationValid,
-  PRESERVED_DATA_ITEMS,
-  RESET_CONFIRMATION_KEYWORD,
-} from '../../utils/dataReset';
 import { BrandLogo } from '../BrandLogo';
 import { ImageUploader } from '../ImageUploader';
 
@@ -29,12 +21,6 @@ export function BrandSettingsPage({ brand, actor }: BrandSettingsPageProps) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-
-  const [resetModalOpen, setResetModalOpen] = useState(false);
-  const [confirmInput, setConfirmInput] = useState('');
-  const [resetting, setResetting] = useState(false);
-  const [resetError, setResetError] = useState('');
-  const [resetSuccess, setResetSuccess] = useState('');
 
   useEffect(() => {
     setNamaBrand(brand.namaBrand || 'Hero Chicken');
@@ -68,36 +54,8 @@ export function BrandSettingsPage({ brand, actor }: BrandSettingsPageProps) {
     }
   };
 
-  const openResetModal = () => {
-    setConfirmInput('');
-    setResetError('');
-    setResetModalOpen(true);
-  };
-
-  const handleConfirmReset = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!isOperationalResetConfirmationValid(confirmInput)) {
-      setResetError(`Ketik "${RESET_CONFIRMATION_KEYWORD}" untuk mengonfirmasi.`);
-      return;
-    }
-
-    setResetError('');
-    setResetSuccess('');
-    setResetting(true);
-    try {
-      const result = await resetOperationalData(actor);
-      setResetSuccess(formatOperationalResetSummary(result.counts));
-      setResetModalOpen(false);
-      setConfirmInput('');
-    } catch (err) {
-      setResetError(getFirebaseErrorMessage(err));
-    } finally {
-      setResetting(false);
-    }
-  };
-
   return (
-    <div className="max-w-2xl space-y-6">
+    <div className="max-w-2xl">
       <div className="rounded-lg border-[0.4px] border-[#222222]/50 bg-white p-6 shadow-[0_2px_8px_rgba(34,34,34,0.08)]">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b-[0.4px] border-[#222222] pb-4 mb-5">
           <div>
@@ -223,151 +181,6 @@ export function BrandSettingsPage({ brand, actor }: BrandSettingsPageProps) {
           </button>
         </form>
       </div>
-
-      {/* Operational Data Reset Card */}
-      <section
-        aria-label="Reset Data Operasional"
-        className="rounded-lg border-[0.4px] border-[#DD3010] bg-white p-6 shadow-[0_2px_8px_rgba(34,34,34,0.08)] space-y-4"
-      >
-        <div className="flex items-start gap-3 border-b-[0.4px] border-[#222222]/30 pb-4">
-          <div className="rounded-lg border-[0.4px] border-[#222222] bg-[#DD3010] p-2 text-white shrink-0">
-            <AlertTriangle className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-lg font-extrabold text-[#222222]">
-              Reset Data Operasional
-            </h2>
-            <p className="text-sm text-neutral-600 mt-0.5">
-              Hapus seluruh data operasional toko secara permanen sambil mempertahankan data inti.
-            </p>
-          </div>
-        </div>
-
-        {resetSuccess && (
-          <div
-            role="status"
-            className="rounded-lg border-[0.4px] border-[#222222] bg-[#16A34A] px-4 py-3 text-sm font-bold text-white"
-          >
-            {resetSuccess}
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="rounded-lg border-[0.4px] border-[#16A34A] bg-[#F0FDF4] p-3.5 space-y-1.5">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-[#16A34A]">
-              <ShieldCheck className="h-4 w-4 shrink-0" />
-              <span>Tetap Dipertahankan</span>
-            </div>
-            <ul className="text-xs font-semibold text-[#222222] space-y-1">
-              {PRESERVED_DATA_ITEMS.map((item) => (
-                <li key={item}>• {item}</li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="rounded-lg border-[0.4px] border-[#DD3010]/60 bg-[#FEF2F2] p-3.5 space-y-1.5">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-[#DD3010]">
-              <Trash2 className="h-4 w-4 shrink-0" />
-              <span>Akan Dihapus Permanen</span>
-            </div>
-            <ul className="text-xs font-semibold text-[#222222] space-y-1">
-              {DELETED_DATA_ITEMS.map((item) => (
-                <li key={item}>• {item}</li>
-              ))}
-            </ul>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={openResetModal}
-          disabled={resetting}
-          className="min-h-[48px] inline-flex items-center gap-2 rounded-lg border-[0.4px] border-[#222222] bg-[#DD3010] px-5 py-2.5 text-sm font-extrabold text-white hover:opacity-90 disabled:opacity-50"
-        >
-          <Trash2 className="h-4 w-4 shrink-0" />
-          <span>Hapus Semua Data (Kecuali Admin, Menu & Brand)</span>
-        </button>
-      </section>
-
-      {resetModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="reset-data-modal-title"
-        >
-          <div className="w-full max-w-md rounded-lg border-[0.4px] border-[#222222] bg-white p-6 shadow-xl">
-            <div className="flex items-start justify-between gap-3 mb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="rounded-lg border-[0.4px] border-[#222222] bg-[#DD3010] p-2 text-white shrink-0">
-                  <AlertTriangle className="h-5 w-5" />
-                </div>
-                <h3 id="reset-data-modal-title" className="text-lg font-extrabold text-[#222222]">
-                  Konfirmasi Hapus Semua Data
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => !resetting && setResetModalOpen(false)}
-                aria-label="Tutup modal konfirmasi"
-                className="rounded-lg border-[0.4px] border-[#222222] p-1.5 hover:bg-[#FFFDF5]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <p className="text-sm text-neutral-700 leading-relaxed mb-4">
-              Semua cabang, akun kasir/non-admin, transaksi, pengeluaran, foto nota, stok, counter, dan log aktivitas akan dihapus permanen.{' '}
-              <strong className="text-[#222222]">Akun Admin, Daftar Menu, dan Pengaturan Brand tetap aman.</strong>
-            </p>
-
-            {resetError && (
-              <div
-                role="alert"
-                className="mb-3 rounded-lg border-[0.4px] border-[#222222] bg-[#DD3010] px-3.5 py-2.5 text-xs font-bold text-white"
-              >
-                {resetError}
-              </div>
-            )}
-
-            <form onSubmit={handleConfirmReset} className="space-y-4">
-              <div>
-                <label htmlFor="reset-confirm-input" className="block text-xs font-bold text-[#222222] mb-1.5">
-                  Ketik <span className="font-extrabold text-[#DD3010]">{RESET_CONFIRMATION_KEYWORD}</span> untuk melanjutkan:
-                </label>
-                <input
-                  id="reset-confirm-input"
-                  type="text"
-                  value={confirmInput}
-                  onChange={(e) => setConfirmInput(e.target.value)}
-                  placeholder={RESET_CONFIRMATION_KEYWORD}
-                  autoComplete="off"
-                  disabled={resetting}
-                  className="w-full min-h-[44px] rounded-lg border-[0.4px] border-[#222222] px-3.5 py-2 text-base font-bold uppercase"
-                />
-              </div>
-
-              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setResetModalOpen(false)}
-                  disabled={resetting}
-                  className="min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-white px-4 py-2 text-sm font-bold text-[#222222] hover:bg-[#FFFDF5] disabled:opacity-50"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={resetting || !isOperationalResetConfirmationValid(confirmInput)}
-                  className="min-h-[44px] rounded-lg border-[0.4px] border-[#222222] bg-[#DD3010] px-5 py-2 text-sm font-extrabold text-white hover:opacity-90 disabled:opacity-40"
-                >
-                  {resetting ? 'Menghapus Data...' : 'Ya, Hapus Semua Data'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
